@@ -1,5 +1,0 @@
-# Only the program goes into the image, never settings, addresses, or logs.
-*
-!*.py
-!dashboard.html
-!requirements.txt

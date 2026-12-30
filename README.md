@@ -13,7 +13,6 @@ something changes. View graphs and change settings in a local web dashboard.
 
 - [Features](#features)
 - [Quick start](#quick-start)
-- [Docker](#docker)
 - [Usage](#usage)
 - [Web dashboard](#web-dashboard): [other devices](#opening-it-from-other-devices)
 - [Plan speed alerts](#plan-speed-alerts)
@@ -35,7 +34,6 @@ something changes. View graphs and change settings in a local web dashboard.
 - 🔔 **Notifications** through Apprise: Discord, Telegram, Pushover, email, ntfy, and many more
 - 🌐 **Web dashboard** for graphs, settings, and notification addresses
 - 🔄 **Update checker** that looks at GitHub on your schedule and can install new versions
-- 🐳 **Docker** image definition and Compose file included
 - 💓 **Daily heartbeat** message, so you know the monitor itself is running
 
 ## Quick start
@@ -87,67 +85,6 @@ Linux, use `python3` if `python` isn't available.
    your plan speeds. [Apprise's documentation](https://github.com/caronc/apprise#popular-notification-services)
    lists the address format for each service.
 
-## Docker
-
-The image includes Python, Apprise, and the Speedtest CLI. As outside Docker,
-running a speed test accepts Ookla's license and privacy terms.
-
-1. Get the code:
-
-   ```bash
-   git clone https://github.com/klept0/Connection-Monitor.git
-   cd Connection-Monitor
-   ```
-
-2. Create a file named `.env` in that folder with a dashboard password and
-   your [time zone](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones):
-
-   ```ini
-   WEB_PASSWORD=choose-a-password
-   TZ=America/New_York
-   ```
-
-3. Build and start it, then open <http://localhost:8765>. Any username works
-   when signing in:
-
-   ```bash
-   docker compose up -d --build
-   ```
-
-| Command | What it does |
-| :-- | :-- |
-| `docker compose logs -f` | Shows the activity log |
-| `docker compose exec connection-monitor python /app/connection_monitor.py --test-notify` | Sends a test notification |
-| `docker compose exec connection-monitor python /app/connection_monitor.py --speedtest` | Runs one speed test and saves the result |
-| `docker compose restart` | Restarts the monitor |
-| `docker compose down` | Stops and removes the container. Your data is kept |
-| `git pull`, then `docker compose up -d --build` | Updates to the newest version |
-| `docker compose cp connection-monitor:/data ./monitor-backup` | Copies your settings and history out |
-
-Without Compose:
-
-```bash
-docker build -t connection-monitor .
-docker run -d --name connection-monitor --restart unless-stopped -p 127.0.0.1:8765:8765 -e WEB_PASSWORD=choose-a-password -e TZ=America/New_York -v connection-monitor-data:/data connection-monitor
-```
-
-Settings, notification addresses, and history are kept in the
-`connection-monitor-data` volume. The dashboard still tells you about new
-versions, but can't install them in Docker. To open the dashboard from other
-devices, change the port in `compose.yaml` to `"8765:8765"` and read
-[the warning below](#opening-it-from-other-devices).
-
-> [!IMPORTANT]
-> With Docker Desktop on Windows or macOS, speed tests can read far too low,
-> because traffic passes through a virtual machine. On one Windows PC, a test
-> to the same server gave 894 Mbps outside Docker and 95 Mbps inside. There,
-> use the [normal install](#quick-start) if you want plan speed alerts, or turn
-> speed tests off in Settings.
-
-> [!NOTE]
-> The container starts again after a reboot once Docker is running. On Windows
-> and macOS, turn on **Start Docker Desktop when you sign in**.
-
 ## Usage
 
 | Command | What it does |
@@ -180,9 +117,8 @@ then restart the monitor:
 }
 ```
 
-Any username works when signing in. You can also set both as environment
-variables; `settings.json` wins if a value is in both places. Without a
-password, the dashboard stays on this computer only.
+Any username works when signing in. Without a password, the dashboard stays on
+this computer only.
 
 > [!WARNING]
 > The connection isn't encrypted. Use this only on a network you trust, and
@@ -235,8 +171,8 @@ use the `APPRISE_URLS` environment variable (comma-separated) instead.
 
 ## Run it in the background
 
-With [Docker](#docker), this is already done. Otherwise, start the monitor from
-its own folder, because it keeps its files in the current folder.
+Start the monitor from its own folder, because it keeps its files in the
+current folder.
 
 - **Windows**: in Task Scheduler, create a task with an **At log on** trigger.
   Use `pythonw.exe` as the program, `connection_monitor.py` as the argument,

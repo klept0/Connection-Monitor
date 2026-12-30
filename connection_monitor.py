@@ -209,10 +209,9 @@ WEB_PORT = 8765
 # 127.0.0.1 = this computer only. To allow other devices, set this to
 # 0.0.0.0 and also set WEB_PASSWORD (any username works when signing in).
 # The connection is not encrypted, so only do that on a network you trust.
-# Both can also be set as environment variables, as the Docker image does.
-WEB_HOST = os.environ.get("WEB_HOST") or "127.0.0.1"
+WEB_HOST = "127.0.0.1"
 # Set this in settings.json rather than here, to keep it out of git.
-WEB_PASSWORD = os.environ.get("WEB_PASSWORD", "")
+WEB_PASSWORD = ""
 
 # --- Updates --------------------------------------------------------------
 # Compares the program files with GitHub, and notifies you of a newer version.

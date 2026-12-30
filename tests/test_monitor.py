@@ -330,15 +330,6 @@ class UpdaterTests(unittest.TestCase):
         self.assertIsNone(self.updater.error)
         self.assertEqual(self.updater.files, list(expected))
 
-    def test_read_only_program_folder_blocks_install(self):
-        self.github["dashboard.py"] += b"\n# new\n"
-        with mock.patch.object(updater.os, "access", return_value=False):
-            self.updater.check()
-            self.assertFalse(self.updater.describe(True)["can_install"])
-            self.updater.install()
-        self.assertIn("Docker", self.updater.error)
-        self.assertNotEqual(self.read("dashboard.py"), self.github["dashboard.py"])
-
     def test_install(self):
         self.check()
         old = self.read("dashboard.py")

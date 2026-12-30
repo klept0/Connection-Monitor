@@ -8,7 +8,6 @@ downtime.log
 last_known_ip.json
 speedtest.csv
 settings.json
-.env
 settings.json.tmp
 apprise_urls.txt.tmp
 latency.db*

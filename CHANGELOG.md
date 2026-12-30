@@ -7,8 +7,6 @@ no version numbers, so entries are grouped by the date they were published.
 
 ### Added
 
-- Docker: `Dockerfile` and `compose.yaml`, with the Speedtest CLI included
-- `WEB_HOST` and `WEB_PASSWORD` can be set as environment variables
 - Update checker: looks at GitHub at an interval you choose, notifies you, and
   installs a new version from the dashboard, or automatically if you turn
   that on
