@@ -11,7 +11,7 @@ no version numbers, so entries are grouped by the date they were published.
   installs a new version from the dashboard, or automatically if you turn
   that on
 - Restart button in the dashboard
-- Tests
+- Tests, and CI on Windows, macOS, and Linux
 - Web dashboard at `http://localhost:8765` with graphs for latency, failed
   checks, and speed tests, and a page to change settings and notification
   addresses
