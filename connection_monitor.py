@@ -14,6 +14,8 @@ Continuously checks internet connectivity and:
   - Refuses to run twice at once (single-instance lock)
   - Runs a periodic Ookla speed test, logs results to speedtest.csv, and
     alerts when download or upload stays below your plan for too long
+  - Records latency to each check host, and serves a web dashboard with
+    graphs and settings at http://localhost:8765
 
 Run a single speed test on demand:
     python connection_monitor.py --speedtest
@@ -21,7 +23,7 @@ Run a single speed test on demand:
 Setup:
     pip install apprise
     Create apprise_urls.txt next to this script with your real
-    notification URL(s), one per line (see apprise_urls.txt for the
+    notification URL(s), one per line (see apprise_urls.example.txt for the
     format). Without it, the monitor still runs but sends no notifications.
 
 Run:
@@ -46,15 +48,25 @@ import json
 import logging
 import signal
 import argparse
+import hashlib
+import runpy
+import threading
 import urllib.request
 import urllib.error
 from logging.handlers import TimedRotatingFileHandler
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
 import apprise
 
+import dashboard
+import updater
+from latency_store import LatencyStore, read_outages, read_speedtests
+from monitor_settings import Settings, host_label
+
 # ---------------------------------------------------------------------------
-# Configuration — edit these to fit your setup
+# Configuration — change these in the web dashboard, or edit them here.
+# Values saved from the dashboard (settings.json) override these defaults.
 # ---------------------------------------------------------------------------
 
 CHECK_INTERVAL = 5          # seconds between connectivity checks (normal)
@@ -119,7 +131,7 @@ APPRISE_URLS_FILE = "apprise_urls.txt"
 
 def _load_apprise_urls() -> list[str]:
     if os.path.exists(APPRISE_URLS_FILE):
-        with open(APPRISE_URLS_FILE, "r") as f:
+        with open(APPRISE_URLS_FILE, "r", encoding="utf-8", errors="surrogateescape") as f:
             urls = [
                 line.strip() for line in f
                 if line.strip() and not line.strip().startswith("#")
@@ -188,6 +200,31 @@ SPEEDTEST_RETEST_INTERVAL = 15 * 60
 # Every result is appended here as CSV (permanent record, not rotated).
 SPEEDTEST_LOG_FILE = "speedtest.csv"
 
+# --- Latency history and web dashboard ------------------------------------
+# Every check records how long each host took to answer, in latency.db.
+LATENCY_RETENTION_DAYS = 30
+
+WEB_ENABLED = True
+WEB_PORT = 8765
+# 127.0.0.1 = this computer only. To allow other devices, set this to
+# 0.0.0.0 and also set WEB_PASSWORD (any username works when signing in).
+# The connection is not encrypted, so only do that on a network you trust.
+WEB_HOST = "127.0.0.1"
+# Set this in settings.json rather than here, to keep it out of git.
+WEB_PASSWORD = ""
+
+# --- Updates --------------------------------------------------------------
+# Compares the program files with GitHub, and notifies you of a newer version.
+UPDATE_CHECK_ENABLED = True
+UPDATE_CHECK_INTERVAL = 24 * 60 * 60
+# Install updates without asking. This runs whatever is pushed to the
+# repository, so leave it off unless you trust everyone who can push there.
+UPDATE_AUTO_INSTALL = False
+UPDATE_REPO = "klept0/Connection-Monitor"
+UPDATE_BRANCH = "main"
+
+SETTINGS = Settings(globals())
+
 # ---------------------------------------------------------------------------
 # Logging setup
 # ---------------------------------------------------------------------------
@@ -238,6 +275,10 @@ def acquire_instance_lock() -> socket.socket | None:
         return None
 
 
+class RestartRequested(Exception):
+    """Raised in the main loop to start again with new code or settings."""
+
+
 class ShutdownSignal(Exception):
     """Raised when the process receives a termination signal (e.g. SIGTERM)."""
 
@@ -256,15 +297,23 @@ def _install_signal_handlers() -> None:
         pass
 
 
-def is_connected() -> bool:
-    """Return True if any configured host is reachable."""
-    for host, port in PING_HOSTS:
-        try:
-            with socket.create_connection((host, port), timeout=SOCKET_TIMEOUT):
-                return True
-        except OSError:
-            continue
-    return False
+_probe_pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="probe")
+
+
+def probe_host(address: tuple[str, int]) -> float | None:
+    """Milliseconds to open a connection to a host, or None if it failed."""
+    started = time.perf_counter()
+    try:
+        with socket.create_connection(address, timeout=SOCKET_TIMEOUT):
+            return (time.perf_counter() - started) * 1000
+    except OSError:
+        return None
+
+
+def probe_hosts() -> dict[str, float | None]:
+    """Check every configured host at once."""
+    hosts = list(PING_HOSTS)
+    return dict(zip((host_label(*h) for h in hosts), _probe_pool.map(probe_host, hosts)))
 
 
 def format_duration(delta: timedelta) -> str:
@@ -303,7 +352,7 @@ def _check_apprise_urls_configured() -> None:
             )
 
 
-def send_notification(title: str, body: str) -> None:
+def send_notification(title: str, body: str) -> bool:
     apobj = apprise.Apprise()
 
     added_any = False
@@ -316,13 +365,13 @@ def send_notification(title: str, body: str) -> None:
 
     if not added_any:
         log.warning("No valid Apprise URLs configured — skipping notification.")
-        return
+        return False
 
     try:
         ok = apobj.notify(title=title, body=body)
     except Exception:
         log.exception("Apprise raised an exception while sending notification '%s'", title)
-        return
+        return False
 
     if ok:
         log.info("Notification sent: %s", title)
@@ -333,6 +382,7 @@ def send_notification(title: str, body: str) -> None:
             "keys/tokens involved.",
             title,
         )
+    return bool(ok)
 
 
 def get_external_ip() -> str | None:
@@ -521,14 +571,24 @@ def format_speed(result: dict) -> str:
     )
 
 
+def slow_limit(plan_mbps: float) -> float:
+    """Tests below this many Mbps count as slow."""
+    return plan_mbps * SPEEDTEST_ALERT_PERCENT / 100
+
+
 class SlowSpeedTracker:
     """Tracks how long one direction has been continuously below plan."""
 
-    def __init__(self, label: str, key: str, plan_mbps: float):
+    def __init__(self, label: str, key: str, plan_setting: str):
         self.label = label
         self.key = key
-        self.minimum = plan_mbps * SPEEDTEST_ALERT_PERCENT / 100
+        self.plan_setting = plan_setting
         self.reset()
+
+    @property
+    def minimum(self) -> float:
+        # Looked up each time, so a change in the dashboard applies at once.
+        return slow_limit(globals()[self.plan_setting])
 
     def reset(self) -> None:
         self.slow_since = None  # time.monotonic() of the first slow test
@@ -564,7 +624,178 @@ class SlowSpeedTracker:
             self.alert_sent = True
 
 
-def main() -> None:
+def _mask_url(url: str) -> str:
+    """An Apprise URL with its secrets hidden."""
+    try:
+        parsed = apprise.Apprise.instantiate(url)
+        if parsed:
+            return parsed.url(privacy=True)
+    except Exception:
+        pass
+    return url.partition("://")[0][:20] + "://... (not a valid Apprise URL)"
+
+
+class MonitorApp:
+    """What the monitor shares with the dashboard."""
+
+    def __init__(self):
+        self.settings = SETTINGS
+        self.store = LatencyStore()
+        self.started = time.time()
+        self.connected = False
+        self.outage_since = None
+        self.outages = 0
+        self.downtime = 0.0
+        self.external_ip = None
+        self.last_check = None
+        self.latency = {}
+        self.speedtest_requested = threading.Event()
+        self.speedtest_running = False
+        self.next_speedtest = None  # epoch seconds
+        self._notify_lock = threading.Lock()
+        self.restart_requested = threading.Event()
+        self.closing = threading.Event()
+        self.updater = updater.Updater(
+            UPDATE_REPO, UPDATE_BRANCH, send_notification, self.restart_requested.set)
+
+    def check(self) -> bool:
+        """Probe every host, record the latency, and return True if any answered."""
+        now = time.time()
+        results = probe_hosts()
+        self.store.add(now, results, LATENCY_RETENTION_DAYS)
+        self.latency, self.last_check = results, now
+        return any(ms is not None for ms in results.values())
+
+    def status(self) -> dict:
+        available = find_speedtest_exe() is not None
+        return {
+            "now": time.time(), "connected": self.connected, "monitor_started": self.started,
+            "outages": self.outages, "downtime_s": self.downtime, "outage_since": self.outage_since,
+            "external_ip": self.external_ip, "last_check": self.last_check,
+            "latency": {h: None if ms is None else round(ms, 2) for h, ms in self.latency.items()},
+            "speedtest": {
+                "enabled": SPEEDTEST_ENABLED, "available": available,
+                "running": self.speedtest_running or self.speedtest_requested.is_set(),
+                "hint": "" if available else speedtest_install_hint(),
+                "next": self.next_speedtest if SPEEDTEST_ENABLED else None,
+            },
+        }
+
+    def history(self, seconds: int) -> dict:
+        end = time.time()
+        start = end - seconds
+        bucket, hosts = self.store.history(start, end, [host_label(*h) for h in PING_HOSTS])
+        outages = read_outages(DOWNTIME_LOG_FILE, start, end)
+        if self.outage_since is not None:
+            outages.append({"start": self.outage_since, "end": None})
+        return {
+            "start": start, "end": end, "bucket": bucket, "hosts": hosts, "outages": outages,
+            "speedtests": read_speedtests(SPEEDTEST_LOG_FILE, start, end),
+            "plan": {
+                "download": PLAN_DOWNLOAD_MBPS, "upload": PLAN_UPLOAD_MBPS,
+                "min_download": slow_limit(PLAN_DOWNLOAD_MBPS), "min_upload": slow_limit(PLAN_UPLOAD_MBPS),
+            },
+        }
+
+    def run_update_checks(self) -> None:
+        """Background thread: check GitHub whenever the chosen interval has passed."""
+        while not self.closing.wait(30):
+            if not (UPDATE_CHECK_ENABLED and self.connected and self.updater.due(UPDATE_CHECK_INTERVAL)):
+                continue
+            self.updater.check()
+            status = self.update_status()
+            if UPDATE_AUTO_INSTALL and status["can_install"] and not self.updater.error:
+                if self.updater.edited:
+                    log.warning("Update not installed automatically: these files were edited here: %s",
+                                ", ".join(self.updater.edited))
+                else:
+                    self.updater.install()
+
+    def update_status(self) -> dict:
+        return self.updater.describe(UPDATE_CHECK_ENABLED)
+
+    def request_update_check(self) -> str | None:
+        if self.updater.state != "idle":
+            return "Already working on it"
+        threading.Thread(target=self.updater.check, name="update-check", daemon=True).start()
+        return None
+
+    def request_update_install(self) -> str | None:
+        if self.updater.state != "idle" or self.restart_requested.is_set():
+            return "Already working on it"
+        status = self.update_status()
+        if not status["can_install"]:
+            return status["reason"] or "There is no update to install"
+        threading.Thread(target=self.updater.install, name="update-install", daemon=True).start()
+        return None
+
+    def request_restart(self) -> str | None:
+        if self.updater.state != "idle":
+            return "An update is in progress"
+        log.info("Restart requested from the dashboard.")
+        self.restart_requested.set()
+        return None
+
+    def request_speedtest(self) -> str | None:
+        """Ask the monitor to run a speed test. Returns a reason if it can't."""
+        if find_speedtest_exe() is None:
+            return "Speedtest CLI not found. " + speedtest_install_hint()
+        if self.speedtest_running or self.speedtest_requested.is_set():
+            return "A speed test is already running"
+        if not self.connected:
+            return "The connection is down"
+        self.speedtest_requested.set()
+        return None
+
+    @staticmethod
+    def _url_id(url: str) -> str:
+        return hashlib.sha256(url.encode("utf-8", "surrogateescape")).hexdigest()[:16]
+
+    def notifications(self) -> dict:
+        in_file = set(self._file_urls())
+        source = "none" if not APPRISE_URLS else "file" if in_file else "env"
+        return {"source": source,
+                "urls": [{"id": self._url_id(u), "masked": _mask_url(u)} for u in APPRISE_URLS]}
+
+    @staticmethod
+    def _file_lines() -> list[str]:
+        try:
+            with open(APPRISE_URLS_FILE, encoding="utf-8", errors="surrogateescape") as f:
+                return f.read().splitlines()
+        except FileNotFoundError:
+            return []
+
+    def _file_urls(self) -> list[str]:
+        return [l.strip() for l in self._file_lines() if l.strip() and not l.strip().startswith("#")]
+
+    def update_notifications(self, remove: list[str], add: list[str]) -> dict:
+        """Edit apprise_urls.txt, keeping its comments, and use the result at once."""
+        global APPRISE_URLS
+        add = [u.strip() for u in add if u.strip()]
+        for url in add:
+            if any(c in url for c in "\r\n") or not apprise.Apprise.instantiate(url):
+                raise ValueError("Not a valid Apprise URL")
+        with self._notify_lock:
+            existing = self._file_urls()
+            removable = {self._url_id(u) for u in existing}
+            if not set(remove) <= removable:
+                raise ValueError("That address is not in " + APPRISE_URLS_FILE)
+            lines = [l for l in self._file_lines() if self._url_id(l.strip()) not in remove]
+            lines += [u for u in dict.fromkeys(add) if u not in existing or self._url_id(u) in remove]
+            temp = APPRISE_URLS_FILE + ".tmp"
+            with open(temp, "w", encoding="utf-8", errors="surrogateescape") as f:
+                f.write("\n".join(lines) + "\n")
+            os.replace(temp, APPRISE_URLS_FILE)
+            APPRISE_URLS = _load_apprise_urls()
+        log.info("Notification addresses changed from the dashboard (%d in use).", len(APPRISE_URLS))
+        return self.notifications()
+
+    def test_notification(self) -> bool:
+        return send_notification("Connection Monitor Test", "Test notification from the dashboard.")
+
+
+def main() -> bool:
+    """Run the monitor. Returns True if it should start again."""
     lock = acquire_instance_lock()
     if lock is None:
         log.error(
@@ -572,15 +803,22 @@ def main() -> None:
             "(port %d is in use) — exiting.",
             SINGLE_INSTANCE_LOCK_PORT,
         )
-        return
+        return False
     _install_signal_handlers()
 
     log.info("Starting internet connection monitor (interval: %ss)", CHECK_INTERVAL)
+    for problem in SETTINGS.problems:
+        log.warning("%s", problem)
     _check_apprise_urls_configured()
 
-    connected = is_connected()
+    app = MonitorApp()
+    connected = app.connected = app.check()
     log.info("Initial status: %s", "CONNECTED" if connected else "DISCONNECTED")
     outage_start = None if connected else datetime.now()
+    app.outage_since = None if connected else outage_start.timestamp()
+    server = dashboard.start(app, WEB_HOST, WEB_PORT, WEB_PASSWORD) if WEB_ENABLED else None
+    threading.Thread(target=app.run_update_checks, name="updates", daemon=True).start()
+    restart = False
     consecutive_failures = 0
 
     send_notification(
@@ -594,6 +832,7 @@ def main() -> None:
     last_ip = load_last_ip()
     if connected:
         last_ip = check_for_ip_change(last_ip, context="startup")
+    app.external_ip = last_ip
     last_ip_check = time.monotonic()
 
     # Heartbeat / stats tracking
@@ -608,10 +847,11 @@ def main() -> None:
         log.warning("Speedtest CLI not found — speed tests disabled. %s",
                     speedtest_install_hint())
     next_speedtest = time.monotonic() + SPEEDTEST_FIRST_RUN_DELAY
+    settings_version = SETTINGS.version
     last_speed_result = None
     speed_trackers = [
-        SlowSpeedTracker("Download", "download_mbps", PLAN_DOWNLOAD_MBPS),
-        SlowSpeedTracker("Upload", "upload_mbps", PLAN_UPLOAD_MBPS),
+        SlowSpeedTracker("Download", "download_mbps", "PLAN_DOWNLOAD_MBPS"),
+        SlowSpeedTracker("Upload", "upload_mbps", "PLAN_UPLOAD_MBPS"),
     ]
 
     try:
@@ -622,9 +862,10 @@ def main() -> None:
             if not connected and outage_start is not None:
                 if (datetime.now() - outage_start).total_seconds() >= BACKOFF_AFTER_SECONDS:
                     sleep_for = OUTAGE_CHECK_INTERVAL
-            time.sleep(sleep_for)
+            if app.restart_requested.wait(sleep_for):
+                raise RestartRequested
 
-            raw_connected = is_connected()
+            raw_connected = app.check()
             if raw_connected:
                 consecutive_failures = 0
             else:
@@ -643,7 +884,8 @@ def main() -> None:
                         "Internet Connection Lost",
                         f"Connection dropped at {outage_start.strftime('%Y-%m-%d %H:%M:%S')}",
                     )
-                connected = False
+                connected = app.connected = False
+                app.outage_since = outage_start.timestamp()
                 # Time spent offline shouldn't count as time below plan.
                 for tracker in speed_trackers:
                     if not tracker.alert_sent:
@@ -668,12 +910,14 @@ def main() -> None:
                 send_notification("Internet Connection Restored", msg)
                 outage_count += 1
                 total_downtime += duration
-                outage_start = None
-                connected = True
+                outage_start = app.outage_since = None
+                connected = app.connected = True
+                app.outages, app.downtime = outage_count, total_downtime.total_seconds()
 
                 # IP can change while offline (DHCP re-lease, ISP hiccup,
                 # router reboot, power outage) — check right away.
                 last_ip = check_for_ip_change(last_ip, context="after reconnect")
+                app.external_ip = last_ip
                 last_ip_check = time.monotonic()
 
             # --- Console "still alive" heartbeat -----------------------
@@ -711,13 +955,24 @@ def main() -> None:
             # --- Periodic external IP check ------------------------------
             if connected and (now_mono - last_ip_check >= IP_CHECK_INTERVAL):
                 last_ip = check_for_ip_change(last_ip, context="routine check")
+                app.external_ip = last_ip
                 last_ip_check = now_mono
 
             # --- Periodic speed test -------------------------------------
             # Runs synchronously: connectivity checks pause for the ~30s
             # test, which also keeps a saturated link from looking "down".
-            if SPEEDTEST_ENABLED and connected and now_mono >= next_speedtest:
-                result = run_speedtest()
+            if settings_version != SETTINGS.version:
+                # A shorter interval should take effect now, not after the next test.
+                settings_version = SETTINGS.version
+                next_speedtest = min(next_speedtest, now_mono + SPEEDTEST_INTERVAL)
+            requested = app.speedtest_requested.is_set()
+            if connected and (requested or (SPEEDTEST_ENABLED and now_mono >= next_speedtest)):
+                app.speedtest_running = True
+                app.speedtest_requested.clear()
+                try:
+                    result = run_speedtest()
+                finally:
+                    app.speedtest_running = False
                 if result is not None:
                     last_speed_result = result
                     for tracker in speed_trackers:
@@ -725,14 +980,39 @@ def main() -> None:
                 any_slow = any(tracker.is_slow for tracker in speed_trackers)
                 next_speedtest = time.monotonic() + (
                     SPEEDTEST_RETEST_INTERVAL if any_slow else SPEEDTEST_INTERVAL)
+            app.next_speedtest = time.time() + max(0, next_speedtest - time.monotonic())
 
     except KeyboardInterrupt:
         log.info("Monitor stopped by user (Ctrl+C).")
     except ShutdownSignal as e:
         log.info("Monitor stopped by system signal (%s).", e)
+    except RestartRequested:
+        log.info("Restarting the monitor.")
+        restart = True
     finally:
+        app.closing.set()
+        if server:
+            server.shutdown()
+            server.server_close()
+        app.store.close()
         lock.close()
         log.info("Monitor exiting.")
+    return restart
+
+
+def _run_again() -> None:
+    """
+    Load the program files again and run them in this same process, so Task
+    Scheduler or systemd keeps tracking it as the running program.
+    """
+    _probe_pool.shutdown()
+    for logger in (logging.getLogger(), downtime_log):
+        for handler in logger.handlers[:]:
+            logger.removeHandler(handler)
+            handler.close()
+    for name in ("dashboard", "latency_store", "monitor_settings", "updater"):
+        sys.modules.pop(name, None)
+    runpy.run_path(os.path.abspath(__file__), run_name="__main__")
 
 
 if __name__ == "__main__":
@@ -767,8 +1047,8 @@ if __name__ == "__main__":
             f"This is a test notification sent at {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}. "
             f"If you received this, Apprise is configured correctly.",
         )
-    else:
-        main()
+    elif main():
+        _run_again()
 
 # ---------------------------------------------------------------------------
 # Running this persistently
@@ -789,7 +1069,7 @@ if __name__ == "__main__":
 #
 # Then: sudo systemctl enable --now conn-monitor
 #
-# Note: apprise_urls.txt, downtime.log, connection_monitor.log, and
+# Note: apprise_urls.txt, settings.json, latency.db, the logs, and
 # last_known_ip.json are all read/written using relative paths, so
 # whatever runs this script needs its working directory set to the
 # script's folder (the systemd unit above does this via WorkingDirectory).

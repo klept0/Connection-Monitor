@@ -7,3 +7,11 @@ connection_monitor.log.*
 downtime.log
 last_known_ip.json
 speedtest.csv
+settings.json
+settings.json.tmp
+apprise_urls.txt.tmp
+latency.db*
+__pycache__/
+update_state.json
+backup/
+*.new

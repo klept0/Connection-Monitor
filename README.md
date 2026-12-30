@@ -1,169 +1,226 @@
-# Internet Connection Monitor
+# Connection Monitor
 
-Watches your internet connection, logs outages, tracks your external IP,
-and notifies you via [Apprise](https://github.com/caronc/apprise) when
-things change. Runs on Windows, macOS, and Linux.
+[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-0A66C2.svg)](#quick-start)
+
+Watches your internet connection, records outages, latency, and speed, and
+notifies you through [Apprise](https://github.com/caronc/apprise) when
+something changes. View graphs and change settings in a local web dashboard.
+
+## Contents
+
+- [Features](#features)
+- [Quick start](#quick-start)
+- [Usage](#usage)
+- [Web dashboard](#web-dashboard): [other devices](#opening-it-from-other-devices)
+- [Plan speed alerts](#plan-speed-alerts)
+- [Updates](#updates)
+- [Configuration](#configuration)
+- [Run it in the background](#run-it-in-the-background)
+- [Where your data lives](#where-your-data-lives)
+- [Troubleshooting](#troubleshooting)
+- [Tests](#tests)
+- [License](#license)
 
 ## Features
 
-- Detects outages and restorations, with a 2-consecutive-failure threshold
-  to avoid false alarms from a single dropped check
-- Logs every completed outage to `downtime.log` (start, end, duration)
-- Sends an Apprise notification when the connection is restored
-- Detects external IP changes (on startup, right after any reconnect, and
-  every 15 min while connected) and notifies if it changes
-- Console "still alive" status every 15 min + one daily Apprise heartbeat
-- Backs off its check interval during long outages instead of polling
-  every 5 seconds for hours
-- Runs an Ookla speed test every 6 hours, logs results to `speedtest.csv`,
-  and notifies when download or upload stays below your plan for too long
-- Refuses to run two copies at once
-- Rotates its main log daily, keeping 7 days
+- 🔌 **Outage detection**: needs 2 failed checks in a row, so one dropped check isn't a false alarm
+- 📈 **Latency graphs** for each check host, with failed checks and outages, from the last hour to the last 30 days
+- 🚀 **Speed tests** with the Ookla CLI, every 6 hours by default
+- 📉 **Plan speed alerts** when download or upload stays below what you pay for
+- 🌍 **External IP tracking**: a message when your public address changes
+- 🔔 **Notifications** through Apprise: Discord, Telegram, Pushover, email, ntfy, and many more
+- 🌐 **Web dashboard** for graphs, settings, and notification addresses
+- 🔄 **Update checker** that looks at GitHub on your schedule and can install new versions
+- 💓 **Daily heartbeat** message, so you know the monitor itself is running
 
-## Setup
+## Quick start
 
-You need Python 3.10 or newer. The commands below use `python`; on macOS
-and Linux, use `python3` if `python` isn't available.
+You need Python 3.10 or newer. The commands below use `python`; on macOS and
+Linux, use `python3` if `python` isn't available.
 
-```bash
-python -m pip install apprise
-```
+1. Get the code. To use the built-in updater, download the
+   [ZIP file](https://github.com/klept0/Connection-Monitor/archive/refs/heads/main.zip)
+   and unpack it. If you use Git instead, update with `git pull`:
 
-If pip reports an "externally managed environment" (common on newer Linux
-distros and Homebrew Python), install into a virtual environment and run
-the script with that environment's Python:
+   ```bash
+   git clone https://github.com/klept0/Connection-Monitor.git
+   cd Connection-Monitor
+   ```
 
-```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install apprise
-```
+2. Install Apprise:
 
-### Speed test CLI (optional)
+   ```bash
+   python -m pip install -r requirements.txt
+   ```
 
-Speed tests need the official
-[Ookla Speedtest CLI](https://www.speedtest.net/apps/cli). Without it,
-they are skipped and everything else still works.
+   If pip reports an "externally managed environment", use a virtual
+   environment, and run the monitor with its Python:
 
-**Windows**
+   ```bash
+   python3 -m venv .venv
+   .venv/bin/python -m pip install -r requirements.txt
+   ```
 
-```powershell
-winget install Ookla.Speedtest.CLI
-```
+3. Optional: install the [Ookla Speedtest CLI](https://www.speedtest.net/apps/cli).
+   Without it, speed tests are skipped and everything else works.
 
-**macOS** (Homebrew)
+   | System | Commands |
+   | :-- | :-- |
+   | Windows | `winget install Ookla.Speedtest.CLI` |
+   | macOS | `brew tap teamookla/speedtest`, then `brew install speedtest` |
+   | Linux and others | Follow the steps on the [Ookla page](https://www.speedtest.net/apps/cli) |
 
-```bash
-brew tap teamookla/speedtest
-brew install speedtest
-```
+   The Python `speedtest-cli` package is a different tool and doesn't work here.
 
-**Debian / Ubuntu**
+4. Start the monitor, then open <http://localhost:8765>:
 
-```bash
-curl -s https://packagecloud.io/install/repositories/ookla/speedtest-cli/script.deb.sh | sudo bash
-sudo apt-get install speedtest
-```
+   ```bash
+   python connection_monitor.py
+   ```
 
-**Fedora / RHEL**
-
-```bash
-curl -s https://packagecloud.io/install/repositories/ookla/speedtest-cli/script.rpm.sh | sudo bash
-sudo yum install speedtest
-```
-
-For other systems, download the CLI from the Ookla page and put
-`speedtest` on your `PATH`, or set `SPEEDTEST_EXE` in the script to its
-full path.
-
-The Python `speedtest-cli` package is a different tool that can also
-install a `speedtest` command. It won't work here, so make sure the Ookla
-one is found first.
-
-### Notifications
-
-Create `apprise_urls.txt` in the same folder as the script — one
-notification URL per line, `#` for comments. See the file for examples
-(Discord, Telegram, Pushover, email, ntfy, etc.). Full URL format docs:
-https://github.com/caronc/apprise#popular-notification-services
-
-Alternatively, set the `APPRISE_URLS` environment variable
-(comma-separated) instead of using the file.
-
-Without either, the monitor still runs and logs normally — it just won't
-send any notifications, and it'll warn you about that on startup.
+5. On the dashboard's **Settings** page, add a notification address and set
+   your plan speeds. [Apprise's documentation](https://github.com/caronc/apprise#popular-notification-services)
+   lists the address format for each service.
 
 ## Usage
 
-```bash
-# Start monitoring
-python connection_monitor.py
+| Command | What it does |
+| :-- | :-- |
+| `python connection_monitor.py` | Starts the monitor. Stop it with `Ctrl+C` |
+| `python connection_monitor.py --test-notify` | Sends a test notification |
+| `python connection_monitor.py --speedtest` | Runs one speed test and saves the result |
 
-# Test your Apprise setup without starting the monitor
-python connection_monitor.py --test-notify
+## Web dashboard
 
-# Run one speed test, log it, and print the result
-python connection_monitor.py --speedtest
+The dashboard is at <http://localhost:8765> while the monitor is running.
+
+- **Overview**: latency, failed checks, outages, and speed tests for the range you pick
+- **Settings**: settings, updates, and notification addresses. Most changes
+  apply at once, and the page says when a restart is needed
+
+Latency is the time taken to open a connection to each host, measured on
+every check.
+
+### Opening it from other devices
+
+By default, only the computer running the monitor can open the dashboard. To
+allow other devices, create or edit `settings.json` in the monitor's folder,
+then restart the monitor:
+
+```json
+{
+  "WEB_HOST": "0.0.0.0",
+  "WEB_PASSWORD": "choose a password"
+}
 ```
 
-Stop with `Ctrl+C`.
+Any username works when signing in. Without a password, the dashboard stays on
+this computer only.
 
-## Files it creates
+> [!WARNING]
+> The connection isn't encrypted. Use this only on a network you trust, and
+> don't forward the port to the internet.
 
-| File | Contents |
-|---|---|
-| `connection_monitor.log` | Full activity log (rotates daily, 7-day retention) |
-| `downtime.log` | One line per completed outage — nothing else |
-| `speedtest.csv` | One row per speed test (permanent, not rotated) |
-| `last_known_ip.json` | Last-seen external IP, so changes are still caught after a restart |
-| `apprise_urls.txt` | Your notification URLs (you create this — keep it out of git) |
-
-## Configuration
-
-All settings are constants near the top of the script — check interval,
-failure threshold, heartbeat intervals, IP check interval/services, log
-retention, and the single-instance lock port. Restart the monitor after
-changing them.
-
-### Plan speed alerts
-
-Set these to match the plan you pay for:
+## Plan speed alerts
 
 | Setting | Default | Meaning |
-|---|---|---|
+| :-- | :-- | :-- |
 | `PLAN_DOWNLOAD_MBPS` | `1000` | Download speed of your plan (1000 = 1 Gig) |
 | `PLAN_UPLOAD_MBPS` | `1000` | Upload speed of your plan |
 | `SPEEDTEST_ALERT_PERCENT` | `70` | A test is slow when it is below this percentage of the plan |
-| `SPEEDTEST_SLOW_ALERT_AFTER` | `60 * 60` | Seconds of consecutive slow tests before you get a message |
-| `SPEEDTEST_RETEST_INTERVAL` | `15 * 60` | Seconds between tests while speed is slow |
+| `SPEEDTEST_SLOW_ALERT_AFTER` | 1 hour | How long tests in a row must be slow before you get a message |
+| `SPEEDTEST_RETEST_INTERVAL` | 15 minutes | Time between tests while speed is slow |
 
 With the defaults, you get a message once every test for an hour has been
 below 700 Mbps, and another when speed recovers. Download and upload are
-tracked separately, and one good test resets the clock. Set a plan speed
-to `0` to turn off alerts for that direction.
+tracked separately, and one good test resets the clock. Set a plan speed to
+`0` to turn off alerts for that direction.
 
-## Running it long-term
+## Updates
 
-Whatever runs the script needs its working directory set to the script's
-folder, since `apprise_urls.txt` and the log/state files use relative
-paths.
+The monitor compares its program files with this repository once a day by
+default, and sends you a message when there is a newer version. On the
+**Settings** page you can change how often it checks, check now, or choose
+**Install and restart**.
 
-- **Windows:** Task Scheduler, with an "At log on" trigger, `pythonw.exe`
-  as the program, `connection_monitor.py` as the argument, and the
-  script's folder as "Start in"
-- **Linux:** a systemd service (example unit in the comment block at the
-  bottom of `connection_monitor.py`)
-- **macOS / Linux, quick option:** run this from the script's folder. It
-  does not restart after a reboot:
+Before replacing anything, the updater verifies each download and starts the
+new version as a test. The old files are kept in `backup/`. Your settings,
+notification addresses, and history are never touched.
+
+> [!NOTE]
+> **Install updates automatically** is off by default. With it on, the monitor
+> runs whatever is pushed to this repository without asking you. Automatic
+> installs are skipped if you have edited the program files.
+
+## Configuration
+
+Change settings on the dashboard. They are saved in `settings.json`, which
+overrides the defaults at the top of `connection_monitor.py`. If you edit a
+file by hand, restart the monitor.
+
+For safety, some settings can only be changed by hand: `SPEEDTEST_EXE`,
+`UPDATE_REPO`, `UPDATE_BRANCH`, `WEB_ENABLED`, `WEB_HOST`, `WEB_PASSWORD`, and
+the file names.
+
+Notification addresses are kept in `apprise_urls.txt`, one per line. See
+[apprise_urls.example.txt](apprise_urls.example.txt) for the format. You can
+use the `APPRISE_URLS` environment variable (comma-separated) instead.
+
+## Run it in the background
+
+Start the monitor from its own folder, because it keeps its files in the
+current folder.
+
+- **Windows**: in Task Scheduler, create a task with an **At log on** trigger.
+  Use `pythonw.exe` as the program, `connection_monitor.py` as the argument,
+  and the monitor's folder as **Start in**
+- **Linux**: use a systemd service. There is an example at the bottom of
+  `connection_monitor.py`
+- **macOS or Linux, quick option** (doesn't start again after a reboot):
 
   ```bash
   nohup python3 connection_monitor.py >/dev/null 2>&1 &
   ```
 
-## Security note
+## Where your data lives
 
-`apprise_urls.txt` can contain real secrets (app passwords, API tokens).
-Don't commit it — add it to `.gitignore` (a starter one is included).
+| Path | Contents |
+| :-- | :-- |
+| `settings.json` | Settings changed from the defaults, and the dashboard password if you set one |
+| `apprise_urls.txt` | Notification addresses |
+| `latency.db` | Latency history, kept for 30 days by default |
+| `speedtest.csv` | One row per speed test |
+| `downtime.log` | One line per outage |
+| `connection_monitor.log` | Activity log, a new file each day, kept for 7 days |
+| `last_known_ip.json` | Last external IP address seen |
+| `update_state.json` | Last update check and installed version |
+| `backup/` | Program files replaced by updates |
 
-## Changelog
+All of these are gitignored.
 
-See [CHANGELOG.md](CHANGELOG.md).
+> [!IMPORTANT]
+> `apprise_urls.txt` and `settings.json` can contain passwords and tokens.
+> Don't share them.
+
+## Troubleshooting
+
+| Symptom | What to do |
+| :-- | :-- |
+| No notifications arrive | Choose **Send test notification** on the Settings page, then look in `connection_monitor.log`. |
+| `Speedtest CLI not found` | Install the Ookla CLI ([Quick start](#quick-start), step 3), or set `SPEEDTEST_EXE` to its full path. |
+| `Another instance of the monitor appears to already be running` | Stop the other copy first. |
+| `Could not start the dashboard` | Another program uses the port. Set a different `WEB_PORT` in `settings.json`. |
+| The dashboard only opens on the monitor's own computer | Set both `WEB_HOST` and `WEB_PASSWORD` ([details](#opening-it-from-other-devices)). |
+| An update made things worse | Stop the monitor, copy the files from the newest `backup/` folder back, and start it again. |
+
+## Tests
+
+```bash
+python -m unittest discover tests
+```
+
+## License
+
+[MIT](LICENSE)

@@ -1,0 +1,1136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Connection monitor</title>
+<style>
+:root{--page:#f9f9f9;--surface:#fff;--text:#191919;--muted:#666;--grid:#e7e7e7;--axis:#c2c2c2;--border:rgba(11,11,11,.10);--primary:#2370cd;--good:#0aac23;--critical:#dc3c3d;
+--s0:#257de0;--s1:#f47230;--s2:#00b894;--s3:#f2a600;--s4:#ee7fac;--s5:#008a17;--s6:#6a4ce2;--s7:#ec4647;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--page:#0b0b0b;--surface:#191919;--text:#efefef;--muted:#9c9c9c;--grid:#303030;--axis:#474747;--border:rgba(255,255,255,.10);
+--s0:#338ced;--s1:#e76624;--s2:#00a888;--s3:#d28e05;--s4:#e24d8b;--s5:#0aac23;--s6:#9887ef;--s7:#eb6263;color-scheme:dark}}
+[hidden]{display:none!important}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--page);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.45}
+body{min-height:100vh;overflow-x:hidden}
+.wrap{max-width:1100px;margin:0 auto;padding:16px}
+:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+h1{font-size:1.4rem;margin:0;font-weight:650}
+h2{font-size:1rem;margin:0 0 2px;font-weight:600}
+h3{font-size:.95rem;margin:0 0 4px;font-weight:600}
+p{margin:0}
+a{color:var(--primary)}
+.muted{color:var(--muted)}
+.small{font-size:.85rem}
+.strong{font-weight:600}
+.err{color:var(--critical);font-size:.85rem;margin-top:4px}
+.hdr{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;justify-content:space-between;margin-bottom:12px}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid var(--border);border-radius:999px;background:var(--surface);font-size:.9rem}
+.pill svg{width:12px;height:12px;flex:none}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--border);margin-bottom:16px}
+.tab{appearance:none;background:none;border:0;border-bottom:2px solid transparent;color:var(--muted);padding:8px 12px;font:inherit;cursor:pointer;margin-bottom:-1px}
+.tab[aria-selected=true]{color:var(--text);border-bottom-color:var(--primary);font-weight:600}
+.btn{font:inherit;font-size:.9rem;padding:6px 12px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer}
+.btn.primary{background:#2370cd;border-color:#2370cd;color:#fff}
+.btn.danger{color:var(--critical)}
+.btn:disabled{opacity:.5;cursor:default}
+.btn.small{font-size:.8rem;padding:3px 8px}
+.row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;margin-bottom:12px}
+.inline{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.ranges{display:flex;flex-wrap:wrap;gap:6px}
+.ranges .btn[aria-pressed=true]{background:var(--text);color:var(--surface);border-color:var(--text)}
+.notice{border:1px solid var(--border);border-left:4px solid var(--primary);padding:10px 12px;border-radius:8px;background:var(--surface);margin-bottom:12px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:12px}
+.tile{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px;min-width:0}
+.tile .k{font-size:.8rem;color:var(--muted)}
+.tile .v{font-size:1.35rem;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.tile .s{font-size:.8rem;color:var(--muted)}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:12px;min-width:0}
+.chart{position:relative;width:100%;min-width:0}
+.chart svg{display:block;width:100%;overflow:visible}
+.chart svg text{font-family:inherit}
+svg line,svg path{stroke-width:1}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.85rem;margin:8px 0}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.key{display:inline-block;width:14px;height:0;border-top:2px solid transparent}
+.key.box{width:10px;height:10px;border:0;background:var(--critical);opacity:.3}
+.dot{display:inline-block;width:8px;height:8px;border-radius:2px;flex:none}
+.tip{position:absolute;top:4px;left:0;pointer-events:none;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:6px 8px;font-size:.8rem;box-shadow:0 2px 8px rgba(0,0,0,.15);white-space:nowrap;font-variant-numeric:tabular-nums;z-index:2}
+.tip b{font-weight:650}
+.tl{display:flex;align-items:center;gap:6px}
+.grid2{display:grid;grid-template-columns:1fr;gap:16px}
+@media (min-width:800px){.grid2{grid-template-columns:1fr 1fr}}
+.tablewrap{overflow-x:auto;margin-top:8px}
+table{border-collapse:collapse;width:100%;font-size:.88rem;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--border);white-space:nowrap;vertical-align:top}
+th{font-weight:600;color:var(--muted)}
+details{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin-bottom:10px}
+summary{cursor:pointer;font-weight:600;padding:4px 0}
+.field{padding:12px 0;border-bottom:1px solid var(--border)}
+.field:last-of-type{border-bottom:0}
+.help{font-size:.85rem;color:var(--muted);margin:2px 0 6px}
+.inp{font:inherit;padding:6px 8px;border:1px solid var(--axis);border-radius:6px;background:var(--page);color:var(--text);width:100%;max-width:280px}
+textarea.inp{max-width:100%;min-height:90px;font-family:ui-monospace,Consolas,monospace}
+.unit{color:var(--muted)}
+.tag{font-size:.75rem;border:1px solid var(--axis);border-radius:4px;padding:0 6px;color:var(--muted)}
+.savebar{position:sticky;bottom:0;background:var(--surface);border-top:1px solid var(--border);padding:10px 16px;display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:12px -16px -16px;z-index:3}
+.urlrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border)}
+.url{font-family:ui-monospace,Consolas,monospace;word-break:break-all}
+ul{padding:0 0 0 18px;margin:4px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="hdr">
+  <h1>Connection monitor</h1>
+  <span class="pill" role="status"><svg id="pillIcon" viewBox="0 0 12 12" aria-hidden="true"></svg><span id="pillText">Checking…</span></span>
+</header>
+<div class="tabs" id="tabs" role="tablist" aria-label="Sections">
+  <button class="tab" id="tab-overview" role="tab" type="button" aria-controls="view-overview" aria-selected="true" tabindex="0">Overview</button>
+  <button class="tab" id="tab-settings" role="tab" type="button" aria-controls="view-settings" aria-selected="false" tabindex="-1">Settings</button>
+</div>
+
+<main id="view-overview" role="tabpanel" aria-labelledby="tab-overview">
+  <div class="notice" id="updNotice" hidden>
+    <div class="row" style="margin:0">
+      <span>An update is available.</span>
+      <span class="inline">
+        <button class="btn small" id="updShow" type="button">View update</button>
+        <button class="btn small" id="updDismiss" type="button">Dismiss</button>
+      </span>
+    </div>
+  </div>
+  <div class="row">
+    <div class="ranges" id="ranges" role="group" aria-label="Time range"></div>
+    <div class="inline">
+      <button class="btn primary" id="speedBtn" type="button">Run speed test</button>
+      <span id="speedHint" class="muted small" role="status"></span>
+    </div>
+  </div>
+  <div class="tiles" id="tiles"></div>
+
+  <section class="card" aria-labelledby="latH">
+    <h2 id="latH">Latency</h2>
+    <p class="muted small">Time to connect to each check host (ms)</p>
+    <div class="legend" id="latLegend"></div>
+    <div class="chart" id="latChart">
+      <svg id="latSvg" tabindex="0" role="img" aria-label="Latency chart"></svg>
+      <div class="tip" id="latTip" hidden></div>
+    </div>
+    <p class="muted small" style="margin-top:8px">Failed checks (% per bucket, worst host)</p>
+    <div class="chart" id="failChart"><svg id="failSvg" role="img" aria-label="Failed checks chart"></svg></div>
+  </section>
+
+  <section class="card" aria-labelledby="spH">
+    <h2 id="spH">Speed tests</h2>
+    <p class="muted small">Download and upload in Mbps</p>
+    <div class="grid2" id="speedGrid" style="margin-top:10px">
+      <div>
+        <h3>Download</h3>
+        <div class="chart" id="dlChart"><svg id="dlSvg" tabindex="0" role="img" aria-label="Download chart"></svg><div class="tip" id="dlTip" hidden></div></div>
+      </div>
+      <div>
+        <h3>Upload</h3>
+        <div class="chart" id="ulChart"><svg id="ulSvg" tabindex="0" role="img" aria-label="Upload chart"></svg><div class="tip" id="ulTip" hidden></div></div>
+      </div>
+    </div>
+    <p class="muted" id="speedEmpty" hidden style="margin-top:10px">No speed tests in this range.</p>
+  </section>
+
+  <details><summary>Latency table</summary><div class="tablewrap"><table id="latT"></table></div></details>
+  <details><summary>Speed test table</summary><div class="tablewrap"><table id="spT"></table></div></details>
+  <details><summary>Outage table</summary><div class="tablewrap"><table id="outT"></table></div></details>
+</main>
+
+<main id="view-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
+  <div class="notice" id="restartNotice" hidden></div>
+  <p id="restartStatus" class="small" role="status" style="margin-bottom:8px"></p>
+  <p id="saveStatus" class="muted small" aria-live="polite" style="margin-bottom:8px"></p>
+  <p id="settingsLoading" class="muted">Loading settings…</p>
+  <div id="settingsForm"></div>
+
+  <section class="card" id="updateCard" aria-labelledby="updH">
+    <h2 id="updH">Updates</h2>
+    <div id="updatePanel"></div>
+  </section>
+
+  <section class="card" aria-labelledby="notifH">
+    <h2 id="notifH">Notifications</h2>
+    <p class="help" id="notifSource"></p>
+    <ul id="urlList"></ul>
+    <form id="addForm" style="margin-top:12px">
+      <div class="inline"><label for="newUrl" class="strong">Add an Apprise URL</label></div>
+      <div class="inline" style="margin-top:6px">
+        <input class="inp" id="newUrl" type="password" autocomplete="off" spellcheck="false">
+        <button class="btn" type="submit">Add</button>
+      </div>
+      <p class="err" id="addErr" hidden></p>
+    </form>
+    <div class="inline" style="margin-top:12px">
+      <button class="btn" id="testBtn" type="button">Send test notification</button>
+      <span id="testRes" class="muted small" role="status"></span>
+    </div>
+  </section>
+
+  <div class="savebar" id="savebar" hidden>
+    <span id="dirtyCount"></span>
+    <span class="inline">
+      <button class="btn" id="discardBtn" type="button">Discard</button>
+      <button class="btn primary" id="saveBtn" type="button">Save</button>
+    </span>
+  </div>
+</main>
+</div>
+
+<script>
+(function () {
+'use strict';
+var NS = 'http://www.w3.org/2000/svg';
+var RANGES = [{l: '1 hour', s: 3600}, {l: '6 hours', s: 21600}, {l: '24 hours', s: 86400}, {l: '7 days', s: 604800}, {l: '30 days', s: 2592000}];
+var STEPS = [300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800, 604800, 1209600, 2592000];
+var LAT_H = 250, FAIL_H = 84, SPEED_H = 180, PT = 10, PB = 22;
+var state = {range: 21600, status: null, statusOk: null, hist: null, histOk: true, histBusy: false, lastHist: 0,
+  statusBusy: false, lastStatusAt: 0, speedLocal: false, speedSeen: false, speedSince: 0, speedErr: '',
+  settings: null, settingsBusy: false, lastSettings: 0, edits: {}, clientErr: {}, serverErr: {}, fields: {},
+  restart: [], sel: null};
+var upd = null, updBusy = false, lastUpd = 0, updMsg = '', confirmInstall = false, focusIdx = null;
+var installPending = false, installAt = 0, seenBusy = false, wait = null;
+try { var saved = parseInt(localStorage.getItem('cm-range'), 10); if (RANGES.some(function (r) { return r.s === saved; })) state.range = saved; } catch (e) { /* ignore */ }
+
+function $(id) { return document.getElementById(id); }
+function sv(tag, attrs, css) {
+  var n = document.createElementNS(NS, tag), k;
+  for (k in attrs) n.setAttribute(k, attrs[k]);
+  for (k in css) n.style.setProperty(k, css[k]);
+  return n;
+}
+function el(tag, props, kids) {
+  var n = document.createElement(tag), k;
+  for (k in props) {
+    var v = props[k];
+    if (v === undefined || v === null || v === false) continue;
+    if (k === 'text') n.textContent = v;
+    else if (k === 'css') { for (var c in v) n.style.setProperty(c, v[c]); }
+    else n.setAttribute(k, v === true ? '' : String(v));
+  }
+  (kids || []).forEach(function (c) { if (c != null) n.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+  return n;
+}
+function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); }
+function txt(x, y, s, anchor, mid) {
+  var t = sv('text', {x: x, y: y, 'text-anchor': anchor}, {fill: 'var(--muted)', 'font-size': '11px'});
+  if (mid) t.setAttribute('dominant-baseline', 'middle');
+  t.textContent = s;
+  return t;
+}
+function col(i) { return 'var(--s' + (i % 8) + ')'; }
+function fmt(v, d) { return (v == null || !isFinite(v)) ? '–' : Number(v).toFixed(d == null ? 0 : d); }
+function pctTxt(v) { return v == null ? '–' : fmt(v, 1) + '%'; }
+function short(host) { return String(host).replace(/:\d+$/, ''); }
+function cap(s) { s = String(s || ''); return s.charAt(0).toUpperCase() + s.slice(1); }
+function fmtTime(t) { return new Date(t * 1000).toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'}); }
+function fmtDur(s) {
+  s = Math.max(0, Math.round(s));
+  var d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+  if (d) return d + ' d ' + h + ' h';
+  if (h) return h + ' h ' + m + ' min';
+  if (m) return m + ' min ' + (s % 60) + ' s';
+  return s + ' s';
+}
+function pct(arr, q) {
+  if (!arr.length) return 0;
+  var a = arr.slice().sort(function (x, y) { return x - y; });
+  return a[Math.min(a.length - 1, Math.max(0, Math.ceil(q * a.length) - 1))];
+}
+function poly(a) { return a.map(function (s, j) { return (j ? 'L' : 'M') + s; }).join(''); }
+function segs(pts, bucket, ok) {
+  var out = [], cur = null, prev = 0;
+  pts.forEach(function (p) {
+    if (!ok(p)) { cur = null; return; }
+    if (!cur || p[0] - prev > 2.5 * bucket) { cur = []; out.push(cur); }
+    cur.push(p); prev = p[0];
+  });
+  return out;
+}
+function pointAt(pts, t, bucket) {
+  var best = null, bd = Infinity;
+  for (var i = 0; i < pts.length; i++) { var d = Math.abs(pts[i][0] - t); if (d < bd) { bd = d; best = pts[i]; } }
+  return best && bd <= bucket * 0.5 + 1 ? best : null;
+}
+function niceAxis(maxV, n) {
+  if (!(maxV > 0)) maxV = 1;
+  var raw = maxV / n, mag = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10)), f = raw / mag;
+  var st = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * mag;
+  var top = Math.ceil(maxV / st - 1e-9) * st, ticks = [];
+  for (var i = 0; i * st <= top + st * 1e-6; i++) ticks.push(+(i * st).toFixed(10));
+  return {top: top, ticks: ticks};
+}
+function scale(W, x0, x1) {
+  var L = 46, R = 12, iw = Math.max(1, W - L - R), span = Math.max(1e-9, x1 - x0);
+  return {W: W, L: L, R: R, x0: x0, x1: x1,
+    x: function (t) { return L + (t - x0) / span * iw; },
+    t: function (px) { return x0 + (px - L) / iw * span; }};
+}
+function xTicks(sc, dateMode) {
+  var need = 80 / Math.max(1, sc.W - sc.L - sc.R) * (sc.x1 - sc.x0);
+  var step = STEPS.filter(function (s) { return s >= need; })[0] || STEPS[STEPS.length - 1], out = [];
+  if (step >= 86400) {
+    var d = new Date(sc.x0 * 1000); d.setHours(0, 0, 0, 0);
+    while (d.getTime() / 1000 <= sc.x1) { if (d.getTime() / 1000 >= sc.x0) out.push(d.getTime() / 1000); d.setDate(d.getDate() + step / 86400); }
+  } else {
+    for (var t = Math.ceil(sc.x0 / step) * step; t <= sc.x1; t += step) out.push(t);
+  }
+  return out.map(function (t) {
+    var dt = new Date(t * 1000);
+    return {t: t, label: dateMode ? dt.toLocaleDateString([], {month: 'short', day: 'numeric'}) : dt.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})};
+  });
+}
+function nearest(a, t) {
+  if (!a.length) return -1;
+  var lo = 0, hi = a.length - 1;
+  while (lo < hi) { var m = (lo + hi) >> 1; if (a[m] < t) lo = m + 1; else hi = m; }
+  if (lo > 0 && Math.abs(a[lo - 1] - t) <= Math.abs(a[lo] - t)) return lo - 1;
+  return lo;
+}
+function prep(svg, W, H) {
+  clear(svg);
+  svg.setAttribute('width', W); svg.setAttribute('height', H);
+  return svg;
+}
+function frame(svg, sc, ax, yOf, T, ih, pctUnit, showX, dateMode) {
+  ax.ticks.forEach(function (v) {
+    var yy = yOf(v);
+    svg.appendChild(sv('line', {x1: sc.L, x2: sc.W - sc.R, y1: yy, y2: yy}, {stroke: v === 0 ? 'var(--axis)' : 'var(--grid)'}));
+    svg.appendChild(txt(sc.L - 6, yy, v + (pctUnit ? '%' : ''), 'end', true));
+  });
+  if (showX) xTicks(sc, dateMode).forEach(function (tk) {
+    var xx = sc.x(tk.t);
+    if (xx < sc.L + 18 || xx > sc.W - sc.R - 18) return;
+    svg.appendChild(txt(xx, T + ih + 15, tk.label, 'middle', false));
+  });
+}
+function place(tip, x, W) {
+  tip.hidden = false;
+  var w = tip.offsetWidth, left = x + 12;
+  if (left + w > W - 4) left = x - 12 - w;
+  tip.style.left = Math.max(4, left) + 'px';
+}
+function outageRects(svg, h, sc, T, ih) {
+  (h.outages || []).forEach(function (o) {
+    var a = sc.x(Math.max(o.start, h.start)), b = sc.x(Math.min(o.end == null ? h.end : o.end, h.end));
+    svg.appendChild(sv('rect', {x: a, y: T, width: Math.max(1.5, b - a), height: ih, 'fill-opacity': '.12'}, {fill: 'var(--critical)'}));
+  });
+}
+
+/* ---------- API ---------- */
+function api(path, body) {
+  var o = {method: body === undefined ? 'GET' : 'POST', headers: {}};
+  if (body !== undefined) {
+    o.headers['Content-Type'] = 'application/json';
+    o.headers['X-Requested-With'] = 'connection-monitor';
+    o.body = JSON.stringify(body);
+  }
+  return fetch(path, o).then(function (r) {
+    return r.text().then(function (tx) {
+      var d = null;
+      try { d = tx ? JSON.parse(tx) : null; } catch (e) { d = null; }
+      if (!r.ok) { var er = new Error('HTTP ' + r.status); er.status = r.status; er.data = d || {}; throw er; }
+      return d;
+    });
+  });
+}
+function errText(e) {
+  var d = (e && e.data) || {};
+  if (d.error) return d.error;
+  if (d.errors) return Object.keys(d.errors).map(function (k) { return d.errors[k]; }).join('; ');
+  return 'Request failed' + (e && e.status ? ' (HTTP ' + e.status + ').' : '.');
+}
+
+/* ---------- Status and pill ---------- */
+function setPill(kind, text) {
+  var ic = $('pillIcon'), c = kind === 'ok' ? 'var(--good)' : kind === 'down' ? 'var(--critical)' : 'var(--muted)';
+  clear(ic);
+  if (kind === 'ok') ic.appendChild(sv('circle', {cx: 6, cy: 6, r: 5}, {fill: c}));
+  else if (kind === 'down') ic.appendChild(sv('path', {d: 'M2 2L10 10M10 2L2 10', fill: 'none', 'stroke-width': 2}, {stroke: c}));
+  else if (kind === 'unk') ic.appendChild(sv('circle', {cx: 6, cy: 6, r: 4.5, fill: 'none', 'stroke-width': 1.5}, {stroke: c}));
+  else ic.appendChild(sv('path', {d: 'M6 1L11.5 11H0.5Z'}, {fill: c}));
+  $('pillText').textContent = text;
+}
+function pollStatus() {
+  if (state.statusBusy || document.hidden) return;
+  state.statusBusy = true;
+  state.lastStatusAt = Date.now();
+  api('/api/status').then(function (s) { state.status = s; state.statusOk = true; renderStatus(); })
+    .catch(function () { state.statusOk = false; renderStatus(); })
+    .then(function () { state.statusBusy = false; });
+}
+function renderStatus() {
+  var s = state.status, kind, text;
+  if (state.statusOk === false || state.histOk === false) { kind = 'tri'; text = 'Monitor unreachable'; }
+  else if (!s) { kind = 'unk'; text = 'Checking…'; }
+  else if (s.connected) { kind = 'ok'; text = 'Connected'; }
+  else { kind = 'down'; text = 'Disconnected'; }
+  setPill(kind, text);
+  renderSpeed();
+  renderTiles();
+  checkWait();
+}
+function renderSpeed() {
+  var st = (state.status && state.status.speedtest) || {}, running = !!st.running;
+  if (running) state.speedSeen = true;
+  if (state.speedLocal && ((state.speedSeen && !running) || Date.now() - state.speedSince > 180000)) state.speedLocal = false;
+  var busy = running || state.speedLocal, b = $('speedBtn');
+  b.textContent = busy ? 'Running…' : 'Run speed test';
+  b.disabled = busy || !st.available;
+  var hint = state.speedErr;
+  if (!hint) {
+    if (st.available === false) hint = st.hint || 'Speed tests are not available.';
+    else if (st.next) hint = 'Next automatic test at ' + new Date(st.next * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+  }
+  $('speedHint').textContent = hint || '';
+}
+function runSpeed() {
+  $('speedBtn').disabled = true;
+  api('/api/speedtest', {}).then(function () {
+    state.speedLocal = true; state.speedSeen = false; state.speedSince = Date.now(); state.speedErr = '';
+  }).catch(function (e) { state.speedErr = errText(e); })
+    .then(function () { renderSpeed(); });
+}
+
+/* ---------- History ---------- */
+function loadHistory() {
+  if (state.histBusy || document.hidden) return;
+  var range = state.range;
+  state.histBusy = true; state.lastHist = Date.now();
+  api('/api/history?range=' + range).then(function (d) {
+    state.histOk = true;
+    if (range !== state.range) return;
+    state.hist = d;
+    renderOverview();
+  }).catch(function () { state.histOk = false; })
+    .then(function () { state.histBusy = false; renderStatus(); });
+}
+function setRange(s) {
+  state.range = s;
+  try { localStorage.setItem('cm-range', String(s)); } catch (e) { /* ignore */ }
+  updateRanges();
+  state.lastHist = 0;
+  loadHistory();
+}
+function buildRanges() {
+  var box = $('ranges');
+  RANGES.forEach(function (r) {
+    var b = el('button', {class: 'btn', type: 'button', 'aria-pressed': 'false', text: r.l});
+    b.dataset.s = r.s;
+    b.addEventListener('click', function () { setRange(r.s); });
+    box.appendChild(b);
+  });
+  updateRanges();
+}
+function updateRanges() {
+  Array.prototype.forEach.call($('ranges').children, function (b) {
+    b.setAttribute('aria-pressed', String(Number(b.dataset.s) === state.range));
+  });
+}
+
+/* ---------- Overview ---------- */
+function renderOverview() {
+  var h = state.hist;
+  if (!h) return;
+  var hasTests = (h.speedtests || []).length > 0;
+  $('speedGrid').hidden = !hasTests;
+  $('speedEmpty').hidden = hasTests;
+  renderTiles();
+  drawAll();
+  renderTables();
+}
+function tile(k, v, s) {
+  return el('div', {class: 'tile'}, [el('div', {class: 'k', text: k}), el('div', {class: 'v', text: v}), el('div', {class: 's', text: s || ''})]);
+}
+function renderTiles() {
+  var h = state.hist, s = state.status, avgs = [], fail = 0, samp = 0, outN = 0, down = 0, lastDl = null, lastUl = null;
+  var plan = {download: 0, upload: 0};
+  if (h) {
+    plan = h.plan || plan;
+    (h.hosts || []).forEach(function (ho) {
+      var st = ho.stats || {};
+      if (st.avg != null) avgs.push(st.avg);
+      if (st.samples > 0 && st.loss_pct != null) { fail += st.loss_pct / 100 * st.samples; samp += st.samples; }
+    });
+    (h.outages || []).forEach(function (o) { outN++; down += Math.max(0, (o.end == null ? h.end : o.end) - Math.max(o.start, h.start)); });
+    (h.speedtests || []).slice().sort(function (a, b) { return a.t - b.t; }).forEach(function (t) {
+      if (t.download != null) lastDl = t;
+      if (t.upload != null) lastUl = t;
+    });
+  }
+  var avg = avgs.length ? avgs.reduce(function (a, b) { return a + b; }, 0) / avgs.length : null;
+  var box = $('tiles');
+  clear(box);
+  box.appendChild(tile('Average latency', avg == null ? '–' : fmt(avg, 1) + ' ms', avgs.length ? 'Mean of ' + avgs.length + (avgs.length === 1 ? ' host' : ' hosts') : ''));
+  box.appendChild(tile('Packet loss', samp ? (fail / samp * 100).toFixed(1) + '%' : '–', samp ? Math.round(fail) + ' of ' + samp + ' checks failed' : ''));
+  box.appendChild(tile('Outages in range', h ? String(outN) : '–', h ? 'Downtime ' + fmtDur(down) : ''));
+  box.appendChild(tile('Latest download', lastDl ? fmt(lastDl.download, 1) + ' Mbps' : '–',
+    lastDl ? (plan.download > 0 ? Math.round(lastDl.download / plan.download * 100) + '% of plan' : '') : 'No test in range'));
+  box.appendChild(tile('Latest upload', lastUl ? fmt(lastUl.upload, 1) + ' Mbps' : '–',
+    lastUl ? (plan.upload > 0 ? Math.round(lastUl.upload / plan.upload * 100) + '% of plan' : '') : 'No test in range'));
+  box.appendChild(tile('External IP', (s && s.external_ip) || '–', ''));
+  box.appendChild(tile('Monitor uptime', s && s.monitor_started != null ? fmtDur(s.now - s.monitor_started) : '–', ''));
+}
+function drawAll() {
+  if (!state.hist) return;
+  drawLatency();
+  drawSpeed('download');
+  drawSpeed('upload');
+}
+function hideCross(svg) { if (svg._cross) svg._cross.g.style.display = 'none'; }
+function showCross(svg, x) {
+  var c = svg._cross;
+  if (!c) return;
+  c.g.style.display = '';
+  c.line.setAttribute('x1', x); c.line.setAttribute('x2', x);
+}
+function tipRow(ho, k, p) {
+  var name = short(ho.host), dotEl = el('i', {class: 'dot', css: {background: col(k)}});
+  if (p && p[1] != null) return el('div', {class: 'tl'}, [el('b', {text: fmt(p[1]) + ' ms'}), dotEl, ' ' + name + ' (range ' + fmt(p[2]) + '–' + fmt(p[3]) + ' ms, failed ' + pctTxt(p[4]) + ')']);
+  return el('div', {class: 'tl'}, [dotEl, ' ' + name + ': ' + (p && p[4] === 100 ? 'all checks failed' : 'no data')]);
+}
+function drawLatency() {
+  var h = state.hist, W = $('latChart').clientWidth;
+  if (!h || W < 60) return;
+  var hosts = h.hosts || [], bucket = h.bucket || 60, sc = scale(W, h.start, h.end);
+  var avgs = [], maxes = [], tset = {}, lossAt = {}, failMax = 0;
+  hosts.forEach(function (ho) {
+    (ho.points || []).forEach(function (p) {
+      if (p[1] != null) avgs.push(p[1]);
+      if (p[3] != null) maxes.push(p[3]);
+      tset[p[0]] = 1;
+      if (p[4] != null) { lossAt[p[0]] = Math.max(lossAt[p[0]] || 0, p[4]); failMax = Math.max(failMax, p[4]); }
+    });
+  });
+  var times = Object.keys(tset).map(Number).sort(function (a, b) { return a - b; });
+  // Fit the lines, not rare spikes in the band: those are clipped at the top,
+  // and the tooltip still shows their full value.
+  var top = Math.max(pct(avgs, 0.99) || 0, pct(maxes, 0.9) || 0);
+  var ax = niceAxis(top > 0 ? 1.15 * top : 10, 4);
+  var fax = niceAxis(Math.max(failMax, 10), 2);
+  var dateMode = state.range > 86400;
+
+  var lat = prep($('latSvg'), W, LAT_H), T = PT, ih = LAT_H - PT - PB;
+  var yOf = function (v) { return T + (1 - v / ax.top) * ih; };
+  frame(lat, sc, ax, yOf, T, ih, false, true, dateMode);
+  outageRects(lat, h, sc, T, ih);
+  var defs = sv('defs', {}), cp = sv('clipPath', {id: 'cp-lat'});
+  cp.appendChild(sv('rect', {x: sc.L, y: T, width: Math.max(1, W - sc.L - sc.R), height: ih}));
+  defs.appendChild(cp); lat.appendChild(defs);
+  var cg = sv('g', {'clip-path': 'url(#cp-lat)'});
+  lat.appendChild(cg);
+  var dots = [];
+  hosts.forEach(function (ho, i) {
+    var pts = ho.points || [], c = col(i);
+    segs(pts, bucket, function (p) { return p[2] != null && p[3] != null; }).forEach(function (s) {
+      var top = s.map(function (p) { return sc.x(p[0]) + ' ' + yOf(p[3]); });
+      var bot = s.slice().reverse().map(function (p) { return sc.x(p[0]) + ' ' + yOf(p[2]); });
+      cg.appendChild(sv('path', {d: poly(top.concat(bot)) + 'Z'}, {fill: c, 'fill-opacity': '0.1', stroke: 'none'}));
+    });
+    segs(pts, bucket, function (p) { return p[1] != null; }).forEach(function (s) {
+      cg.appendChild(sv('path', {d: poly(s.map(function (p) { return sc.x(p[0]) + ' ' + yOf(p[1]); })), fill: 'none', 'stroke-linejoin': 'round', 'stroke-linecap': 'round'}, {stroke: c, 'stroke-width': '2'}));
+    });
+  });
+  var cross = sv('g', {}), cl = sv('line', {y1: T, y2: T + ih}, {stroke: 'var(--muted)'});
+  cross.appendChild(cl);
+  hosts.forEach(function (ho, i) {
+    var d = sv('circle', {r: 4, cx: 0, cy: 0, 'stroke-width': 2}, {fill: col(i), stroke: 'var(--surface)'});
+    d.style.display = 'none';
+    cross.appendChild(d); dots.push(d);
+  });
+  cross.style.display = 'none';
+  lat.appendChild(cross);
+  lat._cross = {g: cross, line: cl, dots: dots};
+
+  var fail = prep($('failSvg'), W, FAIL_H), FT = 6, fih = FAIL_H - FT;
+  var fy = function (v) { return FT + (1 - v / fax.top) * fih; };
+  frame(fail, sc, fax, fy, FT, fih, true, false, dateMode);
+  var px = (W - sc.L - sc.R) / Math.max(1e-9, h.end - h.start) * bucket;
+  var bw = Math.max(1.5, Math.min(10, px * 0.6));
+  times.forEach(function (t) {
+    var v = lossAt[t];
+    if (!(v > 0)) return;
+    var yy = fy(v);
+    fail.appendChild(sv('rect', {x: sc.x(t) - bw / 2, y: yy, width: bw, height: FT + fih - yy}, {fill: 'var(--critical)'}));
+  });
+  var fcl = sv('line', {y1: FT, y2: FT + fih}, {stroke: 'var(--muted)'}), fcross = sv('g', {});
+  fcross.appendChild(fcl); fcross.style.display = 'none';
+  fail.appendChild(fcross);
+  fail._cross = {g: fcross, line: fcl, dots: []};
+
+  var lg = $('latLegend');
+  clear(lg);
+  hosts.forEach(function (ho, i) {
+    lg.appendChild(el('span', {}, [el('i', {class: 'key', css: {'border-top-color': col(i)}}), short(ho.host)]));
+  });
+  if ((h.outages || []).length) lg.appendChild(el('span', {}, [el('i', {class: 'key box'}), 'Outage']));
+  var avgAll = [];
+  hosts.forEach(function (ho) { if (ho.stats && ho.stats.avg != null) avgAll.push(ho.stats.avg); });
+  lat.setAttribute('aria-label', 'Latency chart, ' + hosts.length + ' hosts, mean ' + fmt(avgAll.length ? avgAll.reduce(function (a, b) { return a + b; }, 0) / avgAll.length : null, 1) + ' ms');
+
+  var hv = {times: times, sc: sc, onSel: function (i) {
+    var tip = $('latTip');
+    if (i < 0) { hideCross(lat); hideCross(fail); tip.hidden = true; return; }
+    var t = times[i], x = sc.x(t);
+    showCross(lat, x); showCross(fail, x);
+    dots.forEach(function (d, k) {
+      var p = pointAt(hosts[k].points || [], t, bucket);
+      if (p && p[1] != null) { d.setAttribute('cx', x); d.setAttribute('cy', yOf(p[1])); d.style.display = ''; }
+      else d.style.display = 'none';
+    });
+    clear(tip);
+    tip.appendChild(el('div', {class: 'muted', text: fmtTime(t)}));
+    hosts.forEach(function (ho, k) { tip.appendChild(tipRow(ho, k, pointAt(ho.points || [], t, bucket))); });
+    place(tip, x, W);
+  }};
+  lat._hover = hv; fail._hover = hv;
+  reselect(lat);
+}
+function drawSpeed(key) {
+  var h = state.hist, id = key === 'download' ? 'dl' : 'ul', W = $(id + 'Chart').clientWidth;
+  if (!h || W < 60) return;
+  var svg = prep($(id + 'Svg'), W, SPEED_H), plan = h.plan || {};
+  var planV = plan[key] || 0, minV = plan['min_' + key] || 0, c = col(key === 'download' ? 0 : 1);
+  var pts = (h.speedtests || []).filter(function (s) { return s[key] != null; })
+    .map(function (s) { return [s.t, s[key]]; }).sort(function (a, b) { return a[0] - b[0]; });
+  var sc = scale(W, h.start, h.end), T = 18, B = 22, ih = SPEED_H - T - B;
+  var mx = [0].concat(pts.map(function (p) { return p[1]; }));
+  if (planV > 0) mx.push(planV);
+  if (minV > 0) mx.push(minV);
+  var ax = niceAxis(Math.max.apply(null, mx) * 1.08, 4);
+  var yOf = function (v) { return T + (1 - v / ax.top) * ih; };
+  frame(svg, sc, ax, yOf, T, ih, false, true, state.range > 86400);
+  var yP = planV > 0 ? yOf(planV) : null, yM = minV > 0 ? yOf(minV) : null;
+  if (yP != null) refLine(svg, sc, yP, 'Plan ' + planV, yP < T + 14);
+  if (yM != null) refLine(svg, sc, yM, 'Alert below ' + minV, yP != null && Math.abs(yP - yM) < 16);
+  if (pts.length) {
+    svg.appendChild(sv('path', {d: poly(pts.map(function (p) { return sc.x(p[0]) + ' ' + yOf(p[1]); })), fill: 'none', 'stroke-linejoin': 'round', 'stroke-linecap': 'round'}, {stroke: c, 'stroke-width': '2'}));
+    if (pts.length <= 60) pts.forEach(function (p) {
+      svg.appendChild(sv('circle', {cx: sc.x(p[0]), cy: yOf(p[1]), r: 4, 'stroke-width': 2}, {fill: c, stroke: 'var(--surface)'}));
+    });
+  }
+  var name = key === 'download' ? 'Download' : 'Upload';
+  svg.setAttribute('aria-label', name + ' chart, ' + pts.length + ' tests' + (pts.length ? ', latest ' + fmt(pts[pts.length - 1][1], 1) + ' Mbps' : ''));
+  svg._hover = {times: pts.map(function (p) { return p[0]; }), sc: sc, onSel: function (i) {
+    var tip = $(id + 'Tip');
+    if (i < 0) { tip.hidden = true; return; }
+    var p = pts[i];
+    clear(tip);
+    tip.appendChild(el('div', {class: 'muted', text: fmtTime(p[0])}));
+    tip.appendChild(el('div', {}, [el('b', {text: fmt(p[1], 1) + ' Mbps'}), ' ' + name]));
+    place(tip, sc.x(p[0]), W);
+  }};
+  reselect(svg);
+}
+function refLine(svg, sc, yy, text, below) {
+  svg.appendChild(sv('line', {x1: sc.L, x2: sc.W - sc.R, y1: yy, y2: yy, 'stroke-dasharray': '6 4', 'stroke-width': '1.5'}, {stroke: 'var(--muted)'}));
+  var t = txt(sc.W - sc.R, yy + (below ? 12 : -5), text, 'end', false);
+  t.setAttribute('paint-order', 'stroke');
+  t.style.setProperty('stroke', 'var(--surface)');
+  t.style.setProperty('stroke-width', '3px');
+  svg.appendChild(t);
+}
+function bindHover(svg) {
+  function at(i) {
+    var hv = svg._hover;
+    if (!hv) return;
+    state.sel = i < 0 ? null : hv.times[i];
+    hv.onSel(i);
+  }
+  svg.addEventListener('pointermove', function (e) {
+    var hv = svg._hover;
+    if (!hv || !hv.times.length) return;
+    var r = svg.getBoundingClientRect();
+    at(nearest(hv.times, hv.sc.t(e.clientX - r.left)));
+  });
+  svg.addEventListener('pointerleave', function () { at(-1); });
+  svg.addEventListener('blur', function () { at(-1); });
+  svg.addEventListener('keydown', function (e) {
+    var hv = svg._hover;
+    if (!hv || !hv.times.length) return;
+    var n = hv.times.length, cur = state.sel == null ? -1 : nearest(hv.times, state.sel), i, k = e.key;
+    if (k === 'ArrowRight') i = cur < 0 ? 0 : Math.min(n - 1, cur + 1);
+    else if (k === 'ArrowLeft') i = cur < 0 ? n - 1 : Math.max(0, cur - 1);
+    else if (k === 'Home') i = 0;
+    else if (k === 'End') i = n - 1;
+    else if (k === 'Escape') i = -1;
+    else return;
+    e.preventDefault();
+    at(i);
+  });
+}
+function reselect(svg) {
+  var hv = svg._hover;
+  if (!hv) return;
+  if (state.sel == null || !hv.times.length) { hv.onSel(-1); return; }
+  hv.onSel(nearest(hv.times, state.sel));
+}
+function fillTable(tbl, head, rows) {
+  clear(tbl);
+  var tr = el('tr');
+  head.forEach(function (h) { tr.appendChild(el('th', {scope: 'col', text: h})); });
+  tbl.appendChild(el('thead', {}, [tr]));
+  var tb = el('tbody');
+  if (!rows.length) tb.appendChild(el('tr', {}, [el('td', {colspan: head.length, class: 'muted', text: 'No data in this range.'})]));
+  rows.forEach(function (r) {
+    var row = el('tr');
+    r.forEach(function (c) { row.appendChild(el('td', {text: String(c)})); });
+    tb.appendChild(row);
+  });
+  tbl.appendChild(tb);
+}
+function renderTables() {
+  var h = state.hist;
+  if (!h) return;
+  fillTable($('latT'), ['Host', 'Average (ms)', 'Minimum (ms)', 'Maximum (ms)', '95th percentile (ms)', 'Failed checks', 'Samples'],
+    (h.hosts || []).map(function (ho) {
+      var s = ho.stats || {};
+      return [ho.host, fmt(s.avg, 1), fmt(s.min, 1), fmt(s.max, 1), fmt(s.p95, 1), pctTxt(s.loss_pct), s.samples == null ? '–' : s.samples];
+    }));
+  var tests = (h.speedtests || []).slice().sort(function (a, b) { return b.t - a.t; }).slice(0, 100);
+  fillTable($('spT'), ['Time', 'Download (Mbps)', 'Upload (Mbps)', 'Ping (ms)', 'Server'],
+    tests.map(function (s) { return [fmtTime(s.t), fmt(s.download, 1), fmt(s.upload, 1), fmt(s.ping, 1), s.server || '–']; }));
+  fillTable($('outT'), ['Start', 'End', 'Duration'], (h.outages || []).map(function (o) {
+    var end = o.end == null ? h.end : o.end;
+    return [fmtTime(o.start), o.end == null ? 'Ongoing' : fmtTime(o.end), fmtDur(end - o.start)];
+  }));
+}
+
+/* ---------- Updates and restart ---------- */
+function pollUpdate() {
+  if (updBusy || document.hidden) return;
+  updBusy = true;
+  lastUpd = Date.now();
+  api('/api/update').then(function (u) { upd = u; renderUpdate(false); })
+    .catch(function () { /* keep old data */ })
+    .then(function () { updBusy = false; });
+}
+function renderUpdate(force) {
+  var u = upd;
+  if (!u) return;
+  if (installPending) {
+    if (u.state !== 'idle') seenBusy = true;
+    if (u.state === 'idle' && (seenBusy || Date.now() - installAt > 10000)) {
+      installPending = false;
+      if (u.error && wait) { wait = null; setRestartMsg('Install failed: ' + u.error); }
+    }
+  }
+  var v = u.version, dismissed = '';
+  try { dismissed = localStorage.getItem('cm-update-dismissed') || ''; } catch (e) { /* ignore */ }
+  $('updNotice').hidden = !(u.available && v && v.sha !== dismissed);
+  var panel = $('updatePanel');
+  if (!force && panel.contains(document.activeElement)) return;
+  clear(panel);
+  var busy = u.state !== 'idle' || installPending || !!wait;
+  var status = u.state === 'checking' ? 'Checking…' : u.state === 'installing' ? 'Installing…'
+    : u.available ? 'Update available' : u.last_check ? 'Up to date' : 'Not checked yet';
+  panel.appendChild(el('p', {class: 'strong', text: status}));
+  if (u.error) panel.appendChild(el('p', {class: 'err', text: u.error}));
+  panel.appendChild(el('p', {class: 'muted small', text: 'Last checked: ' + (u.last_check ? fmtTime(u.last_check) : 'Not checked yet')}));
+  if (!u.enabled) panel.appendChild(el('p', {class: 'help', text: 'Update checks are turned off.'}));
+  var checkBtn = el('button', {class: 'btn', type: 'button', text: 'Check now', disabled: busy || !u.enabled});
+  checkBtn.addEventListener('click', checkNow);
+  panel.appendChild(el('div', {class: 'inline', style: 'margin-top:8px'}, [checkBtn]));
+  if (u.available && v) {
+    var d = new Date(v.date), ds = isNaN(d) ? String(v.date || '') : d.toLocaleDateString([], {year: 'numeric', month: 'short', day: 'numeric'});
+    panel.appendChild(el('p', {style: 'margin-top:8px', text: 'Released ' + ds}));
+    panel.appendChild(el('p', {text: String(v.message || '').split('\n')[0]}));
+    if (typeof v.url === 'string' && v.url.indexOf('https://github.com/') === 0) {
+      panel.appendChild(el('p', {}, [el('a', {href: v.url, target: '_blank', rel: 'noopener noreferrer', text: 'View on GitHub'})]));
+    }
+    if ((u.files || []).length) {
+      panel.appendChild(el('p', {class: 'small', text: 'Files that will change:'}));
+      panel.appendChild(el('ul', {class: 'small'}, u.files.map(function (f) { return el('li', {text: String(f)}); })));
+    }
+    if ((u.edited || []).length) {
+      panel.appendChild(el('p', {class: 'err', text: 'You have edited these files. Installing replaces them; copies are kept in the backup folder: ' + u.edited.join(', ') + '.'}));
+    }
+    if (!u.can_install && u.reason) panel.appendChild(el('p', {class: 'help', text: u.reason}));
+    var canInstall = !!u.can_install && !busy, row = el('div', {class: 'inline', style: 'margin-top:8px'});
+    if (confirmInstall) {
+      var ok = el('button', {class: 'btn danger', type: 'button', text: 'Confirm install', disabled: !canInstall});
+      var no = el('button', {class: 'btn', type: 'button', text: 'Cancel'});
+      ok.addEventListener('click', doInstall);
+      no.addEventListener('click', function () { confirmInstall = false; focusIdx = 0; renderUpdate(true); });
+      row.appendChild(ok); row.appendChild(no);
+    } else {
+      var ib = el('button', {class: 'btn primary', type: 'button', text: 'Install and restart', disabled: !canInstall});
+      ib.addEventListener('click', function () { confirmInstall = true; focusIdx = 0; renderUpdate(true); });
+      row.appendChild(ib);
+    }
+    panel.appendChild(row);
+    if (focusIdx != null && row.children[focusIdx]) row.children[focusIdx].focus();
+    focusIdx = null;
+  }
+  if (updMsg) panel.appendChild(el('p', {class: 'err', text: updMsg}));
+}
+function checkNow() {
+  updMsg = '';
+  api('/api/update/check', {}).then(function () {
+    if (upd) upd.state = 'checking';
+    lastUpd = 0;
+  }).catch(function (e) { updMsg = errText(e); })
+    .then(function () { renderUpdate(true); });
+}
+function doInstall() {
+  confirmInstall = false; updMsg = '';
+  api('/api/update/install', {}).then(function () {
+    installPending = true; installAt = Date.now(); seenBusy = false;
+    startWait();
+  }).catch(function (e) { updMsg = errText(e); })
+    .then(function () { renderUpdate(true); });
+}
+function restartNow() {
+  api('/api/restart', {}).then(function () { startWait(); })
+    .catch(function (e) { setRestartMsg(errText(e)); });
+}
+function settingValue(name) {
+  var all = (state.settings && state.settings.settings) || [];
+  for (var i = 0; i < all.length; i++) if (all[i].name === name) return all[i].value != null ? all[i].value : all[i].default;
+  return null;
+}
+function portUrl() {
+  var p = Number(settingValue('WEB_PORT'));
+  return p ? location.protocol + '//' + location.hostname + ':' + p : null;
+}
+function setRestartMsg(text, href) {
+  var box = $('restartStatus');
+  clear(box);
+  box.appendChild(document.createTextNode(text));
+  if (href) box.appendChild(el('a', {href: href, text: href}));
+}
+function startWait() {
+  var port = (state.restart || []).indexOf('WEB_PORT') >= 0;
+  wait = {since: Date.now(), prev: state.status ? state.status.monitor_started : null, port: port};
+  if (port) setRestartMsg('Restarting… Once it is back, open the monitor at ', portUrl());
+  else setRestartMsg('Restarting…');
+  state.lastStatusAt = 0;
+}
+function checkWait() {
+  var w = wait, s = state.status;
+  if (!w || !s || !state.statusOk || s.monitor_started == null) return;
+  if (w.prev != null && !(s.monitor_started > w.prev)) return;
+  wait = null;
+  if (w.port) setRestartMsg('Monitor is back. Open it at ', portUrl());
+  else { setRestartMsg('Monitor is back. Reloading…'); location.reload(); }
+}
+
+/* ---------- Settings ---------- */
+function showTab(name, focus) {
+  var s = name === 'settings';
+  $('view-overview').hidden = s;
+  $('view-settings').hidden = !s;
+  ['overview', 'settings'].forEach(function (n) {
+    var on = n === name, t = $('tab-' + n);
+    t.setAttribute('aria-selected', String(on));
+    t.tabIndex = on ? 0 : -1;
+  });
+  if (focus) $('tab-' + name).focus();
+  if (s) { loadSettings(); loadNotif(); }
+  else requestAnimationFrame(drawAll);
+}
+function fromHash() { showTab(location.hash === '#settings' ? 'settings' : 'overview', false); }
+function hasEdits() { return Object.keys(state.edits).length > 0; }
+function setMsg(m) { $('saveStatus').textContent = m; }
+function labelOf(name) {
+  var all = (state.settings && state.settings.settings) || [];
+  for (var i = 0; i < all.length; i++) if (all[i].name === name) return all[i].label || name;
+  return name;
+}
+function setRestart(list) {
+  if (list) state.restart = list;
+  var n = $('restartNotice'), names = state.restart || [];
+  if (n.contains(document.activeElement)) return;
+  clear(n);
+  n.hidden = !names.length;
+  if (!names.length) return;
+  var b = el('button', {class: 'btn small', type: 'button', text: 'Restart now'});
+  b.addEventListener('click', restartNow);
+  n.appendChild(el('div', {class: 'row', style: 'margin:0'}, [
+    el('span', {text: 'Restart the monitor to apply: ' + names.map(labelOf).join(', ') + '.'}), b]));
+}
+function loadSettings() {
+  if (state.settingsBusy) return;
+  if (state.settings && (hasEdits() || $('settingsForm').contains(document.activeElement))) return;
+  state.settingsBusy = true;
+  api('/api/settings').then(function (d) {
+    state.settings = d; state.edits = {}; state.clientErr = {}; state.serverErr = {};
+    buildSettings();
+  }).catch(function () {
+    if (!state.settings) $('settingsLoading').textContent = 'Could not load settings.';
+  }).then(function () { state.settingsBusy = false; });
+}
+function buildSettings() {
+  var form = $('settingsForm'), upCard = $('updateCard'), panel = $('updatePanel'), groups = [], byG = {}, hasUpd = false;
+  upCard.hidden = false;
+  upCard.appendChild(panel);
+  clear(form);
+  state.fields = {};
+  state.settings.settings.forEach(function (s) {
+    if (!byG[s.group]) { byG[s.group] = []; groups.push(s.group); }
+    byG[s.group].push(s);
+  });
+  groups.forEach(function (g) {
+    var card = el('section', {class: 'card', 'aria-label': cap(g)}, [el('h2', {text: cap(g)})].concat(byG[g].map(buildField)));
+    if (/^updates?$/i.test(String(g))) { card.appendChild(panel); hasUpd = true; }
+    form.appendChild(card);
+  });
+  upCard.hidden = hasUpd;
+  $('settingsLoading').hidden = true;
+  setRestart(state.settings.restart_pending || []);
+  updateSave();
+  renderUpdate(false);
+}
+function toDisp(s, v) {
+  if (v === null || v === undefined) return '';
+  if (s.type === 'int') return String(Number((v / (s.scale || 1)).toFixed(6)));
+  if (s.type === 'list') return (v || []).join('\n');
+  return String(v);
+}
+function readonlyText(s) {
+  if (s.type === 'bool') return s.value ? 'On' : 'Off';
+  if (s.type === 'list') return (s.value || []).join(', ');
+  if (s.value == null) return 'Automatic';
+  return toDisp(s, s.value) + (s.type === 'int' && s.unit ? ' ' + s.unit : '');
+}
+function effective(s) {
+  if (Object.prototype.hasOwnProperty.call(state.edits, s.name)) return state.edits[s.name] === null ? s.default : state.edits[s.name];
+  return s.value;
+}
+function buildField(s) {
+  var id = 'f-' + s.name, tag = s.restart ? el('span', {class: 'tag', text: 'Restart needed'}) : null;
+  if (s.readonly) {
+    return el('div', {class: 'field'}, [el('div', {class: 'inline'}, [el('span', {class: 'strong', text: s.label}), tag]),
+      s.help ? el('p', {class: 'help', text: s.help}) : null, el('p', {class: 'muted', text: readonlyText(s)})]);
+  }
+  var f = {s: s, id: id}, kids = [], ctl = [];
+  if (s.type === 'bool') {
+    f.input = el('input', {type: 'checkbox', id: id});
+    f.input.checked = !!effective(s);
+    kids.push(el('div', {class: 'inline'}, [f.input, el('label', {for: id, class: 'strong', text: s.label}), tag]));
+  } else {
+    kids.push(el('div', {class: 'inline'}, [el('label', {for: id, class: 'strong', text: s.label}), tag]));
+    if (s.type === 'int') {
+      var sc = s.scale || 1;
+      f.input = el('input', {class: 'inp', type: 'number', id: id, step: 'any', min: s.min != null ? s.min / sc : null, max: s.max != null ? s.max / sc : null});
+      f.input.value = toDisp(s, effective(s));
+      ctl.push(f.input, s.unit ? el('span', {class: 'unit', text: s.unit}) : null);
+    } else if (s.type === 'list') {
+      f.input = el('textarea', {class: 'inp', id: id, rows: 4});
+      f.input.value = toDisp(s, effective(s));
+      ctl.push(f.input);
+    } else {
+      f.input = el('input', {class: 'inp', type: 'text', id: id});
+      f.input.value = toDisp(s, effective(s));
+      ctl.push(f.input);
+    }
+  }
+  if (s.help) kids.push(el('p', {class: 'help', id: id + '-h', text: s.help}));
+  if (ctl.length) kids.push(el('div', {class: 'inline'}, ctl));
+  f.reset = el('button', {class: 'btn small', type: 'button', text: 'Reset to default', hidden: true});
+  f.reset.addEventListener('click', function () {
+    setEdit(s, null);
+    delete state.clientErr[s.name];
+    delete state.serverErr[s.name];
+    if (s.type === 'bool') f.input.checked = !!s.default; else f.input.value = toDisp(s, s.default);
+    showErr(f); updateReset(f); updateSave();
+  });
+  kids.push(el('div', {class: 'inline'}, [f.reset]));
+  f.err = el('div', {class: 'err', id: id + '-e', hidden: true});
+  kids.push(f.err);
+  f.input.setAttribute('aria-describedby', (s.help ? id + '-h ' : '') + id + '-e');
+  f.input.addEventListener(s.type === 'bool' ? 'change' : 'input', function () { onChange(f); });
+  state.fields[s.name] = f;
+  updateReset(f);
+  return el('div', {class: 'field'}, kids);
+}
+function setEdit(s, v) {
+  var same = v === null ? JSON.stringify(s.default) === JSON.stringify(s.value) : JSON.stringify(v) === JSON.stringify(s.value);
+  if (same) delete state.edits[s.name]; else state.edits[s.name] = v;
+}
+function onChange(f) {
+  var s = f.s, inp = f.input, v, msg = '';
+  delete state.serverErr[s.name];
+  if (s.type === 'int') {
+    var sc = s.scale || 1, n = inp.value.trim() === '' ? NaN : Number(inp.value);
+    if (!isFinite(n)) msg = 'Enter a number.';
+    else {
+      v = Math.round(n * sc);
+      if ((s.min != null && v < s.min) || (s.max != null && v > s.max)) {
+        msg = 'Enter a value from ' + (s.min / sc) + ' to ' + (s.max / sc) + (s.unit ? ' ' + s.unit : '') + '.';
+      }
+    }
+  } else if (s.type === 'bool') v = inp.checked;
+  else if (s.type === 'list') v = inp.value.split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
+  else v = inp.value;
+  if (msg) state.clientErr[s.name] = msg;
+  else { delete state.clientErr[s.name]; setEdit(s, v); }
+  showErr(f); updateReset(f); updateSave();
+}
+function showErr(f) {
+  var msg = state.clientErr[f.s.name] || state.serverErr[f.s.name] || '';
+  f.err.textContent = msg;
+  f.err.hidden = !msg;
+  f.input.setAttribute('aria-invalid', msg ? 'true' : 'false');
+}
+function updateReset(f) {
+  f.reset.hidden = JSON.stringify(effective(f.s)) === JSON.stringify(f.s.default);
+}
+function updateSave() {
+  // A value that isn't valid yet still counts as a change.
+  var n = Object.keys(Object.assign({}, state.edits, state.clientErr)).length;
+  $('savebar').hidden = n === 0;
+  $('dirtyCount').textContent = n + ' unsaved change' + (n === 1 ? '' : 's');
+}
+function focusField(name) { if (state.fields[name]) state.fields[name].input.focus(); }
+function save() {
+  var bad = Object.keys(state.clientErr);
+  if (bad.length) { focusField(bad[0]); return; }
+  if (!hasEdits() || state.settingsBusy) return;
+  var btn = $('saveBtn');
+  btn.disabled = true; setMsg('Saving…'); state.settingsBusy = true;
+  api('/api/settings', {values: state.edits}).then(function (d) {
+    state.edits = {}; state.serverErr = {};
+    setRestart(d.restart_pending || state.restart);
+    setMsg('Saved.');
+    return api('/api/settings').then(function (g) {
+      state.settings = g; setRestart(g.restart_pending || []); buildSettings();
+    });
+  }).catch(function (e) {
+    var d = (e && e.data) || {};
+    if (d.errors) {
+      state.serverErr = d.errors;
+      var names = Object.keys(d.errors).filter(function (nm) { return state.fields[nm]; });
+      Object.keys(state.fields).forEach(function (nm) { showErr(state.fields[nm]); });
+      setMsg('Not saved. Fix the highlighted fields.');
+      if (names.length) focusField(names[0]);
+    } else setMsg(errText(e));
+  }).then(function () { state.settingsBusy = false; btn.disabled = false; updateSave(); });
+}
+function discard() {
+  state.edits = {}; state.clientErr = {}; state.serverErr = {};
+  setMsg('');
+  if (state.settings) buildSettings();
+}
+function loadNotif() {
+  api('/api/notifications').then(renderNotif).catch(function () { $('notifSource').textContent = 'Could not load notifications.'; });
+}
+function renderNotif(d) {
+  $('notifSource').textContent = d.source === 'env'
+    ? 'These come from the APPRISE_URLS environment variable. Adding one here creates apprise_urls.txt, which replaces them.'
+    : d.source === 'file' ? 'Saved in apprise_urls.txt.' : 'No notification URLs are set.';
+  var ul = $('urlList');
+  clear(ul);
+  if (!d.urls || !d.urls.length) ul.appendChild(el('li', {class: 'muted', text: 'None yet.'}));
+  (d.urls || []).forEach(function (u) {
+    var box = el('span', {class: 'inline'});
+    box.appendChild(rowRemove(u, box));
+    ul.appendChild(el('li', {class: 'urlrow'}, [el('span', {class: 'url', text: u.masked}), box]));
+  });
+}
+function notifErr(e) { $('addErr').textContent = errText(e); $('addErr').hidden = false; }
+function rowRemove(u, box) {
+  var b = el('button', {class: 'btn small', type: 'button', text: 'Remove'});
+  b.addEventListener('click', function () {
+    clear(box);
+    var ok = el('button', {class: 'btn small danger', type: 'button', text: 'Confirm remove'});
+    var no = el('button', {class: 'btn small', type: 'button', text: 'Cancel'});
+    ok.addEventListener('click', function () {
+      ok.disabled = true;
+      api('/api/notifications', {remove: [u.id], add: []}).then(renderNotif).catch(notifErr);
+    });
+    no.addEventListener('click', function () { clear(box); box.appendChild(rowRemove(u, box)); box.firstChild.focus(); });
+    box.appendChild(ok); box.appendChild(no);
+    ok.focus();
+  });
+  return b;
+}
+
+/* ---------- Wiring ---------- */
+function init() {
+  buildRanges();
+  bindHover($('latSvg')); bindHover($('failSvg')); bindHover($('dlSvg')); bindHover($('ulSvg'));
+  $('tab-overview').addEventListener('click', function () { location.hash = '#overview'; });
+  $('tab-settings').addEventListener('click', function () { location.hash = '#settings'; });
+  $('tabs').addEventListener('keydown', function (e) {
+    var names = ['overview', 'settings'], cur = location.hash === '#settings' ? 1 : 0, n = null;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') n = names[(cur + 1) % 2];
+    else if (e.key === 'Home') n = names[0];
+    else if (e.key === 'End') n = names[1];
+    if (!n) return;
+    e.preventDefault();
+    location.hash = '#' + n;
+    $('tab-' + n).focus();
+  });
+  window.addEventListener('hashchange', fromHash);
+  $('speedBtn').addEventListener('click', runSpeed);
+  $('saveBtn').addEventListener('click', save);
+  $('discardBtn').addEventListener('click', discard);
+  $('updShow').addEventListener('click', function () {
+    location.hash = '#settings';
+    showTab('settings', false);
+    $('updatePanel').scrollIntoView({block: 'center'});
+  });
+  $('updDismiss').addEventListener('click', function () {
+    if (upd && upd.version) { try { localStorage.setItem('cm-update-dismissed', upd.version.sha); } catch (e) { /* ignore */ } }
+    renderUpdate(false);
+  });
+  $('addForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var inp = $('newUrl'), url = inp.value.trim();
+    if (!url) { $('addErr').textContent = 'Enter an Apprise URL.'; $('addErr').hidden = false; inp.focus(); return; }
+    api('/api/notifications', {remove: [], add: [url]}).then(function (d) {
+      inp.value = ''; $('addErr').hidden = true; renderNotif(d);
+    }).catch(function (e2) { notifErr(e2); inp.focus(); });
+  });
+  $('testBtn').addEventListener('click', function () {
+    var b = $('testBtn');
+    b.disabled = true; $('testRes').textContent = 'Sending…';
+    api('/api/notifications/test', {}).then(function (d) {
+      $('testRes').textContent = d && d.ok ? 'Test notification sent.' : 'Test notification failed.';
+    }).catch(function (e) { $('testRes').textContent = 'Test failed: ' + errText(e); })
+      .then(function () { b.disabled = false; });
+  });
+  if (window.ResizeObserver) {
+    var lastW = -1, raf = 0;
+    new ResizeObserver(function (es) {
+      var w = Math.round(es[0].contentRect.width);
+      if (w === lastW) return;
+      lastW = w;
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(drawAll);
+    }).observe($('view-overview'));
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) return;
+    state.lastHist = 0; state.lastStatusAt = 0; lastUpd = 0;
+    pollStatus(); loadHistory(); pollUpdate();
+  });
+  setInterval(function () {
+    if (document.hidden) return;
+    var now = Date.now();
+    if (now - state.lastStatusAt >= (wait ? 2000 : 5000)) pollStatus();
+    if (now - state.lastHist >= (state.range <= 86400 ? 15000 : 60000)) loadHistory();
+    var active = (upd && upd.state !== 'idle') || installPending || !!wait;
+    if (now - lastUpd >= (active ? 2000 : 60000)) pollUpdate();
+    if (wait && now - wait.since > 90000) {
+      wait = null;
+      setRestartMsg('The monitor has not come back. Check connection_monitor.log.');
+    }
+    if (!$('view-settings').hidden && now - state.lastSettings >= 30000) { state.lastSettings = now; loadSettings(); }
+  }, 1000);
+  fromHash();
+  pollStatus();
+  loadHistory();
+  pollUpdate();
+}
+init();
+})();
+</script>
+</body>
+</html>

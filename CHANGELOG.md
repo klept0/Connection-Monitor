@@ -7,6 +7,16 @@ no version numbers, so entries are grouped by the date they were published.
 
 ### Added
 
+- Update checker: looks at GitHub at an interval you choose, notifies you, and
+  installs a new version from the dashboard, or automatically if you turn
+  that on
+- Restart button in the dashboard
+- Tests
+- Web dashboard at `http://localhost:8765` with graphs for latency, failed
+  checks, and speed tests, and a page to change settings and notification
+  addresses
+- Latency history for each check host, kept for 30 days by default
+- `settings.json`, which holds settings changed from the defaults
 - Ookla speed test every 6 hours, with results logged to `speedtest.csv`
 - Plan speed settings for download and upload, with a notification when
   either stays below a percentage of the plan for a set time, and another
@@ -18,6 +28,10 @@ no version numbers, so entries are grouped by the date they were published.
 
 ### Changed
 
+- The monitor moved from the `Python` repository to its own repository
+- All hosts are checked at the same time, so outages are confirmed sooner
+- The monitor now needs its other `.py` files and `dashboard.html` in the
+  same folder
 - `gitignore` is now `.gitignore`, so its rules take effect, and it
   covers `speedtest.csv`
 
