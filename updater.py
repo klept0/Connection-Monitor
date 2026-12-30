@@ -68,6 +68,16 @@ def _in_git_checkout(folder: str) -> bool:
         folder = parent
 
 
+def _install_blocker() -> str | None:
+    """Why updates can't be installed from here, or None if they can."""
+    if _in_git_checkout(HERE):
+        return "This folder is a Git checkout. Update it with git pull."
+    if not os.access(HERE, os.W_OK):
+        return ("The monitor can't change its program folder. In Docker, get the new code "
+                "and build the image again.")
+    return None
+
+
 class Updater:
     def __init__(self, repo: str, branch: str, notify, restart):
         self._repo, self._branch = repo, branch
@@ -103,7 +113,7 @@ class Updater:
             log.error("Could not save %s: %s", STATE_FILE, e)
 
     def describe(self, enabled: bool) -> dict:
-        reason = "This folder is a Git checkout. Update it with git pull." if _in_git_checkout(HERE) else None
+        reason = _install_blocker()
         return {
             "enabled": enabled, "state": self.state, "last_check": self.last_check, "error": self.error,
             "available": bool(self.files), "version": self.version, "files": self.files,
@@ -177,7 +187,7 @@ class Updater:
             log.info("Update available: %s", version["message"].splitlines()[0])
             self._notify("Connection Monitor Update Available",
                          f"{version['message'].splitlines()[0]}\n{version['url']}\n"
-                         "Install it from the dashboard's Settings page.")
+                         + (_install_blocker() or "Install it from the dashboard's Settings page."))
             self._save_state(notified=version["sha"])
 
     # --- Install ----------------------------------------------------------
@@ -204,8 +214,9 @@ class Updater:
         files, version, remote = list(self.files), self.version, dict(self._remote)
         if not files:
             raise UpdateError("There is no update to install.")
-        if _in_git_checkout(HERE):
-            raise UpdateError("This folder is a Git checkout. Update it with git pull.")
+        blocker = _install_blocker()
+        if blocker:
+            raise UpdateError(blocker)
         log.info("Installing update %s: %s", version["sha"][:7], ", ".join(files))
 
         with tempfile.TemporaryDirectory(prefix="connection-monitor-") as temp:

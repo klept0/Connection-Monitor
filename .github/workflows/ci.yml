@@ -23,3 +23,16 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: python -m pip install -r requirements.txt
       - run: python -m unittest discover tests
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: WEB_PASSWORD=ci-test docker compose up -d --build
+      - name: Dashboard answers, and only with the password
+        run: |
+          curl -fsS --retry 10 --retry-delay 2 --retry-all-errors -u x:ci-test http://localhost:8765/api/status
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8765/)" = 401
+      - run: docker exec connection-monitor speedtest --version
+      - if: always()
+        run: docker logs connection-monitor
